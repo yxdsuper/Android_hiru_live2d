@@ -1,6 +1,7 @@
 package com.zx.hiru
 
 import android.app.Application
+import androidx.multidex.MultiDexApplication
 import com.zx.hiru.cache.CacheManager
 import com.zx.hiru.config.AppConfig
 import com.zx.hiru.config.RuntimeConfigRepository
@@ -12,7 +13,7 @@ import org.koin.java.KoinJavaComponent.get
 /**
  * 应用程序入口
  */
-class HiruApplication : Application() {
+class HiruApplication : MultiDexApplication() {
 
     override fun onCreate() {
         super.onCreate()

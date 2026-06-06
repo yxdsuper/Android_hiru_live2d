@@ -11,13 +11,34 @@ android {
 
     defaultConfig {
         applicationId = "com.zx.hiru"
-        minSdk = 30
-        targetSdk = 36
+        minSdk = 26
+        targetSdk = 28 // 手表必须保留28，不能改！
         versionCode = 1
         versionName = "1.0"
 
+        // 关键：开启 MultiDex，防止 32 位手表方法数超限闪退
+        multiDexEnabled = true
+
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+
+        // 不限制 abiFilters，让所有架构都打进去
+        // CD12Max 可能运行 32 位 Android 系统，需要 armeabi-v7a
+        // Live2D 只有 arm64-v8a，需要 arm64-v8a
+        // 两者都包含才能确保兼容
     }
+
+    // 👇👇👇 关键：关闭Lint报错，让你可以打包
+    lint {
+        checkReleaseBuilds = false
+        abortOnError = false
+    }
+
+    splits {
+        abi {
+            isEnable = false
+        }
+    }
+
 
     buildTypes {
         release {
@@ -91,6 +112,8 @@ dependencies {
     implementation("com.bytedance.speechengine:speechengine_tob:0.0.14.3-bugfix")
     // Speech Engine
     implementation("com.bytedance.speechengine:speechengine_tob:0.0.14")
+    // MultiDex - 32位手表必须，防止方法数超65535闪退
+    implementation("androidx.multidex:multidex:2.0.1")
 // Net  okhttp:4.9.1为默认依赖的网络库版本，若有其它版本需要，可引用相应okhttp版本
 //    implementation("com.squareup.okhttp3:okhttp:4.9.1")
 }

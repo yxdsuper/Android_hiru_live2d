@@ -6,27 +6,27 @@ data class RuntimeApiConfig(
     val tts: Tts = Tts()
 ) {
     data class Ai(
-        val baseUrl: String = "",
-        val apiKey: String = "",
-        val model: String = "",
+        val baseUrl: String = "https://ark.cn-beijing.volces.com/api/v3",
+        val apiKey: String = "6c071f12-4117-4778-b8ff-f3c2c8fc8fa7",
+        val model: String = "doubao-pro-4k",
         val timeoutMs: String = "",
         val systemPrompt: String = ""
     )
 
     data class Asr(
-        val appId: String = "",
-        val token: String = "",
-        val address: String = "",
-        val uri: String = "",
-        val resourceId: String = ""
+        val appId: String = "7591213285",
+        val token: String = "PqJjuZZzu5j1_RTJ_nqGrxVW8gqlUshQ",
+        val address: String = "wss://openspeech.bytedance.com",
+        val uri: String = "/api/v3/sauc/bigmodel_async",
+        val resourceId: String = "volc.bigasr.sauc.duration"
     )
 
     data class Tts(
-        val appId: String = "",
-        val token: String = "",
-        val address: String = "",
-        val uri: String = "",
-        val resourceId: String = ""
+        val appId: String = "7591213285",
+        val token: String = "PqJjuZZzu5j1_RTJ_nqGrxVW8gqlUshQ",
+        val address: String = "wss://openspeech.bytedance.com",
+        val uri: String = "/api/v3/tts/bidirection",
+        val resourceId: String = "seed-tts-2.0"
     )
 
     /**

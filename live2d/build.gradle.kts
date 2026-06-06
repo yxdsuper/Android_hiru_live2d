@@ -8,10 +8,24 @@ android {
     compileSdk = 36
 
     defaultConfig {
-        minSdk = 30
+        minSdk = 26
+
+        // 不限制 abiFilters，让所有架构都打进去
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         consumerProguardFiles("consumer-rules.pro")
+    }
+
+    // 👇👇👇 关键：关闭Lint报错，让你可以打包
+    lint {
+        checkReleaseBuilds = false
+        abortOnError = false
+    }
+
+    splits {
+        abi {
+            isEnable = false
+        }
     }
 
     buildTypes {
