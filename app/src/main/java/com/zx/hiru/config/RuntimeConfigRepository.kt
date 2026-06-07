@@ -12,27 +12,28 @@ class RuntimeConfigRepository(
     }
 
     fun load(): RuntimeApiConfig {
+        val defaults = RuntimeApiConfig()
         return RuntimeApiConfig(
             ai = RuntimeApiConfig.Ai(
-                baseUrl = storage.getString(CacheKeys.AI_BASE_URL),
-                apiKey = storage.getString(CacheKeys.AI_API_KEY),
-                model = storage.getString(CacheKeys.AI_MODEL),
-                timeoutMs = storage.getString(CacheKeys.AI_TIMEOUT_MS),
-                systemPrompt = storage.getString(CacheKeys.AI_SYSTEM_PROMPT)
+                baseUrl = storage.getString(CacheKeys.AI_BASE_URL).ifEmpty { defaults.ai.baseUrl },
+                apiKey = storage.getString(CacheKeys.AI_API_KEY).ifEmpty { defaults.ai.apiKey },
+                model = storage.getString(CacheKeys.AI_MODEL).ifEmpty { defaults.ai.model },
+                timeoutMs = storage.getString(CacheKeys.AI_TIMEOUT_MS).ifEmpty { defaults.ai.timeoutMs },
+                systemPrompt = storage.getString(CacheKeys.AI_SYSTEM_PROMPT).ifEmpty { defaults.ai.systemPrompt }
             ),
             asr = RuntimeApiConfig.Asr(
-                appId = storage.getString(CacheKeys.ASR_APP_ID),
-                token = storage.getString(CacheKeys.ASR_TOKEN),
-                address = storage.getString(CacheKeys.ASR_ADDRESS),
-                uri = storage.getString(CacheKeys.ASR_URI),
-                resourceId = storage.getString(CacheKeys.ASR_RESOURCE_ID)
+                appId = storage.getString(CacheKeys.ASR_APP_ID).ifEmpty { defaults.asr.appId },
+                token = storage.getString(CacheKeys.ASR_TOKEN).ifEmpty { defaults.asr.token },
+                address = storage.getString(CacheKeys.ASR_ADDRESS).ifEmpty { defaults.asr.address },
+                uri = storage.getString(CacheKeys.ASR_URI).ifEmpty { defaults.asr.uri },
+                resourceId = storage.getString(CacheKeys.ASR_RESOURCE_ID).ifEmpty { defaults.asr.resourceId }
             ),
             tts = RuntimeApiConfig.Tts(
-                appId = storage.getString(CacheKeys.TTS_APP_ID),
-                token = storage.getString(CacheKeys.TTS_TOKEN),
-                address = storage.getString(CacheKeys.TTS_ADDRESS),
-                uri = storage.getString(CacheKeys.TTS_URI),
-                resourceId = storage.getString(CacheKeys.TTS_RESOURCE_ID)
+                appId = storage.getString(CacheKeys.TTS_APP_ID).ifEmpty { defaults.tts.appId },
+                token = storage.getString(CacheKeys.TTS_TOKEN).ifEmpty { defaults.tts.token },
+                address = storage.getString(CacheKeys.TTS_ADDRESS).ifEmpty { defaults.tts.address },
+                uri = storage.getString(CacheKeys.TTS_URI).ifEmpty { defaults.tts.uri },
+                resourceId = storage.getString(CacheKeys.TTS_RESOURCE_ID).ifEmpty { defaults.tts.resourceId }
             )
         )
     }
