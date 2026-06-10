@@ -109,8 +109,9 @@ dependencies {
     debugImplementation(libs.androidx.compose.ui.test.manifest)
     implementation(project(":live2d"))
     implementation(fileTree(mapOf("dir" to "../live2d/libs", "include" to listOf("*.aar"))))
-    implementation("com.bytedance.speechengine:speechengine_tob:0.0.14.3-bugfix")
-    // Speech Engine
+    // 离线 ASR - Vosk 中文模型，无需联网，无调用费用（默认使用）
+    implementation("com.alphacephei:vosk-android:0.3.45")
+    // 在线 ASR - 火山引擎（备选方案，可在设置页切换）
     implementation("com.bytedance.speechengine:speechengine_tob:0.0.14")
     // MultiDex - 32位手表必须，防止方法数超65535闪退
     implementation("androidx.multidex:multidex:2.0.1")

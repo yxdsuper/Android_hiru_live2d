@@ -1,6 +1,7 @@
 package com.zx.hiru.config
 
 data class RuntimeApiConfig(
+    val asrEngine: String = "local",  // "local"=离线Vosk, "online"=火山引擎
     val ai: Ai = Ai(),
     val asr: Asr = Asr(),
     val tts: Tts = Tts()

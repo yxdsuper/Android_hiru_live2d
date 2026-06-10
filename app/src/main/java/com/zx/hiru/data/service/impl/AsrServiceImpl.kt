@@ -3,26 +3,21 @@ package com.zx.hiru.data.service.impl
 import android.content.Context
 import com.zx.hiru.data.service.AsrService
 import com.zx.hiru.tts.AsrManager
+import com.zx.hiru.tts.HybridAsrManager
 
-/**
- * ASR Service 实现
- *
- * 封装 AsrManager 单例
- * 在构造时自动设置 Context
- */
 class AsrServiceImpl(
     context: Context
 ) : AsrService {
 
     private val appContext = context.applicationContext
-    private val asrManager = AsrManager.getInstance()
+    private val hybridAsr = HybridAsrManager.getInstance()
 
     init {
-        asrManager.setContext(appContext)
+        hybridAsr.init(appContext)
     }
 
     override fun startRecognition(callback: AsrService.AsrCallback) {
-        asrManager.startRecognition(object : AsrManager.AsrCallback {
+        hybridAsr.startRecognition(object : AsrManager.AsrCallback {
             override fun onResult(text: String, isFinal: Boolean) {
                 callback.onResult(text, isFinal)
             }
@@ -34,10 +29,10 @@ class AsrServiceImpl(
     }
 
     override fun stopRecognition() {
-        asrManager.stopRecognition()
+        hybridAsr.stopRecognition()
     }
 
     override fun release() {
-        asrManager.release()
+        hybridAsr.release()
     }
 }

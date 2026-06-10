@@ -26,6 +26,7 @@ object CacheKeys {
     const val AI_TIMEOUT_MS = "ai_timeout_ms"
     const val AI_SYSTEM_PROMPT = "ai_system_prompt"
 
+    const val ASR_ENGINE = "asr_engine"  // "local"=离线Vosk, "online"=火山引擎
     const val ASR_APP_ID = "asr_app_id"
     const val ASR_TOKEN = "asr_token"
     const val ASR_ADDRESS = "asr_address"

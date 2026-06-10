@@ -14,6 +14,7 @@ class RuntimeConfigRepository(
     fun load(): RuntimeApiConfig {
         val defaults = RuntimeApiConfig()
         return RuntimeApiConfig(
+            asrEngine = storage.getString(CacheKeys.ASR_ENGINE).ifEmpty { defaults.asrEngine },
             ai = RuntimeApiConfig.Ai(
                 baseUrl = storage.getString(CacheKeys.AI_BASE_URL).ifEmpty { defaults.ai.baseUrl },
                 apiKey = storage.getString(CacheKeys.AI_API_KEY).ifEmpty { defaults.ai.apiKey },
@@ -39,6 +40,7 @@ class RuntimeConfigRepository(
     }
 
     fun save(config: RuntimeApiConfig) {
+        storage.putString(CacheKeys.ASR_ENGINE, config.asrEngine)
         storage.putString(CacheKeys.AI_BASE_URL, config.ai.baseUrl)
         storage.putString(CacheKeys.AI_API_KEY, config.ai.apiKey)
         storage.putString(CacheKeys.AI_MODEL, config.ai.model)

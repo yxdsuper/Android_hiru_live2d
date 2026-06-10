@@ -41,7 +41,7 @@ class VoiceChatManager {
     }
 
     // 各模块实例
-    private val asrManager = AsrManager.getInstance()
+    private val asrManager = HybridAsrManager.getInstance()
     private val ttsManager = TtsManager.getInstance()
 
     // AI客户端
@@ -122,7 +122,7 @@ class VoiceChatManager {
      * 初始化
      */
     fun init(context: Context, aiConfig: AiConfig = AiConfig()) {
-        asrManager.setContext(context)
+        asrManager.init(context)
         ttsManager.setContext(context)
         aiClient = AiClient(aiConfig)
         // 初始化记忆管理器
@@ -142,7 +142,8 @@ class VoiceChatManager {
         stopSpeaking()
 
         // 重置语音引擎
-        asrManager.reset()
+        asrManager.release()
+        asrManager.init(context)
         ttsManager.reset()
 
         // 关闭旧的AI客户端
