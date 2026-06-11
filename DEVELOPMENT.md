@@ -98,14 +98,14 @@ Hiru 是一个基于 Live2D 和大语言模型的 Android AI 虚拟伴侣应用�
        │ HTTPS/WSS         │ HTTP
        ▼                   ▼
 ┌──────────────────────────────────┐
-│          后端服务(Go/Python)      │
+│        后端(Go + GoFrame v2)       │
 └──────────────┬───────────────────┘
                │
        ┌───────┴───────┐
        ▼               ▼
 ┌───────────┐    ┌───────────┐
-│  MySQL    │    │   Redis    │
-│ (主数据)   │    │  (缓存)    │
+│  SQLite 3 │    │ Redis 3.2+│
+│ (默认单文件)│    │(可选缓存) │
 └───────────┘    └───────────┘
 ```
 
@@ -130,11 +130,11 @@ Hiru 是一个基于 Live2D 和大语言模型的 Android AI 虚拟伴侣应用�
 **后端:**
 | 技术 | 推荐 | 用途 |
 |------|------|------|
-| 语言 | Go / Python | 后端开发，Go 推荐用于 API 服务，Python 适合需要额外 AI 处理 |
-| Web 框架 | Gin (Go) / FastAPI (Python) | HTTP 框架 |
-| ORM | GORM (Go) / SQLAlchemy (Python) | ORM 框架 |
-| 数据库 | MySQL 5.7+<br>**注意**: 所有表结构兼容 MySQL 5.7，不依赖 8.0 新特性 | 主数据存储 |
-| 缓存 | Redis 3.2+ | 热点数据缓存 |
+| 语言 | Go | 后端开发 |
+| Web 框架 | GoFrame v2 | 全栈开发框架，内置 ORM、配置、日志 |
+| 数据库 | SQLite 3 | 默认单文件数据库，零配置，适合个人部署 |
+| ORM | GoFrame ORM | 内置 ORM，原生支持 SQLite |
+| 缓存 | Redis 3.2+ | 可选，热点数据缓存，个人部署可不需要 |
 | 认证 | JWT | 用户认证 |
 
 **管理后台:**
@@ -320,29 +320,29 @@ live2d/                         # Live2D 独立模块
        │ HTTPS / WebSocket
        ▼
 ┌──────────────────────────┐
-│       API Gateway         │
+│       API Gateway         │  (GoFrame 内置)
 └─────────────┬────────────┘
               │
 ┌─────────────▼─────────────┐
-│  Auth Service             │  # JWT 认证
-│  User Service             │  # 用户管理
-│  Chat Service             │  # 对话转发
-│  Memory Service           │  # 记忆管理
-│  Character Service        │  # 角色管理
-│  Config Service           │  # 配置管理
-│  AdminService             │  # 管理后台服务
+│  Auth Controller          │  # JWT 认证
+│  User Controller          │  # 用户管理
+│  Chat Controller          │  # 对话转发
+│  Memory Controller        │  # 记忆管理
+│  Character Controller     │  # 角色管理
+│  Config Controller        │  # 配置管理
+│  Admin Controller         │  # 管理后台服务
 └─────────────┬────────────┘
               │
 ┌─────────────▼─────────────┐
-│          MySQL 5.7+<br>**注意**: 所有表结构兼容 MySQL 5.7，不依赖 8.0 新特性       │  # 用户/对话/配置主数据
+│          SQLite 3         │  # 用户/对话/配置主数据（单文件）
 ├──────────────────────────┤
-│          Redis 3.2+       │  # 用户配置/记忆上下文缓存
+│    Redis 3.2+ (可选)    │  # 用户配置/记忆上下文缓存
 └──────────────────────────┘
 ```
 
-**Redis 使用场景:**
+**Redis 使用场景 (可选):**
 
-1. **用户配置缓存**: 减少 MySQL 查询，加速配置读取
+1. **用户配置缓存**: 减少 IO，加速配置读取
    -  key: `user:{id}:config`
    -  过期: 配置变更主动过期，或 1 小时过期
 
@@ -399,53 +399,51 @@ live2d/                         # Live2D 独立模块
 
 ### 5.4 数据库设计
 
-MySQL 表结构:
+SQLite 表结构 (语法兼容 SQLite 3):
 
 ```sql
 -- 用户表
-CREATE TABLE `users` (
-  `id` INT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
-  `username` VARCHAR(50) NOT NULL UNIQUE,
-  `email` VARCHAR(255) NOT NULL UNIQUE,
-  `password_hash` VARCHAR(255) NOT NULL,
-  `status` TINYINT NOT NULL DEFAULT 1 COMMENT '1-正常 0-禁用',
-  `created_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-  `updated_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+CREATE TABLE users (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  username VARCHAR(50) NOT NULL UNIQUE,
+  email VARCHAR(255) NOT NULL UNIQUE,
+  password_hash VARCHAR(255) NOT NULL,
+  status TINYINT NOT NULL DEFAULT 1 COMMENT '1-正常 0-禁用',
+  created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
 
 -- 对话记录表
-CREATE TABLE `chat_messages` (
-  `id` INT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
-  `user_id` INT UNSIGNED NOT NULL,
-  `role` VARCHAR(20) NOT NULL COMMENT 'user/assistant',
-  `content` TEXT NOT NULL,
-  `emotion` VARCHAR(50) DEFAULT NULL,
-  `created_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-  FOREIGN KEY (`user_id`) REFERENCES `users`(`id`) ON DELETE CASCADE
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+CREATE TABLE chat_messages (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  user_id INTEGER NOT NULL,
+  role VARCHAR(20) NOT NULL,
+  content TEXT NOT NULL,
+  emotion VARCHAR(50) DEFAULT NULL,
+  created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
 
 -- 用户配置表
-CREATE TABLE `user_configs` (
-  `id` INT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
-  `user_id` INT UNSIGNED NOT NULL UNIQUE,
-  `ai_base_url` VARCHAR(255) DEFAULT NULL,
-  `ai_api_key` VARCHAR(255) DEFAULT NULL,
-  `ai_model` VARCHAR(100) DEFAULT NULL,
-  `created_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-  `updated_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
-  FOREIGN KEY (`user_id`) REFERENCES `users`(`id`) ON DELETE CASCADE
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+CREATE TABLE user_configs (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  user_id INTEGER NOT NULL UNIQUE,
+  ai_base_url VARCHAR(255) DEFAULT NULL,
+  ai_api_key VARCHAR(255) DEFAULT NULL,
+  ai_model VARCHAR(100) DEFAULT NULL,
+  created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
 
 -- 角色表
-CREATE TABLE `characters` (
-  `id` INT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
-  `name` VARCHAR(100) NOT NULL,
-  `description` TEXT,
-  `cover_url` VARCHAR(255),
-  `model_url` VARCHAR(255) NOT NULL,
-  `is_public` TINYINT NOT NULL DEFAULT 1,
-  `created_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+CREATE TABLE characters (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  name VARCHAR(100) NOT NULL,
+  description TEXT,
+  cover_url VARCHAR(255),
+  model_url VARCHAR(255) NOT NULL,
+  is_public TINYINT NOT NULL DEFAULT 1,
+  created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
 ```
 
 ### 5.5 管理后台设计
@@ -632,9 +630,10 @@ data class RuntimeApiConfig(
 - Gradle 8.0+
 
 **后端:**
-- Go 1.21+ (或 Python 3.10+)
-- MySQL 5.7+<br>**注意**: 所有表结构兼容 MySQL 5.7，不依赖 8.0 新特性
-- Redis 3.2+
+- Go 1.21+
+- GoFrame v2
+- SQLite 3 (Go 驱动内置，不需要额外安装)
+- Redis 3.2+ (可选)
 
 **管理后台:**
 - Node.js 18+
@@ -668,12 +667,19 @@ cd Android_hiru_live2d
 
 生成 APK: `app/build/outputs/apk/debug/app-debug.apk`
 
-**后端 (Go 示例):**
+**后端 (GoFrame):**
 ```bash
 cd hiru-backend
-go mod tidy
-# 修改 config.yaml 配置 MySQL/Redis 连接
+gf init  # 初始化项目
+# 修改 manifest/config/config.yaml 配置 SQLite 和 Redis
 go run main.go
+```
+
+GoFrame 内置 SQLite 支持，只需要配置连接字符串:
+```yaml
+database:
+  default:
+    link: "sqlite://hiru.db"
 ```
 
 **管理后台:**
@@ -691,10 +697,10 @@ npm run dev
   - 遵循 Clean Architecture: Domain 不依赖任何其他层，Data 实现 Domain 接口，UI 依赖 Domain
   - 使用 Koin 依赖注入，不要硬编码
 
-- **后端**:
-  - 遵循 RESTful API 设计
-  - 统一错误返回格式
-  - 所有接口需要 JWT 认证（除登录注册）
+- **后端 (GoFrame):**
+  - 遵循 GoFrame 官方分层: Controller → Service → Dao → Model
+  - 使用 GoFrame ORM，不手写 SQL 除非必要
+  - 统一返回格式: `gf.Response.Success(data)` / `gf.Response.Error(err)`
 
 - **管理后台**:
   - 遵循 Vue 3 Composition API 风格
@@ -726,13 +732,14 @@ npm run dev
 ```
 4. 上传 `app-release.apk` 分发
 
-### 后端
-1. 编译 Go:
+### 后端 (GoFrame)
+1. 编译:
 ```bash
 go build -o hiru-server
 ```
-2. 上传到服务器，使用 systemd 托管进程
-3. Nginx 反向代理，配置 HTTPS
+2. 上传二进制到服务器
+3. 使用 systemd 托管进程
+4. GoFrame 默认带 HTTP 服务，直接监听端口即可
 
 ### 管理后台
 ```bash
@@ -772,5 +779,3 @@ npm run build
 - ASR: 新建 `AsrService` 实现类，实现接口方法
 - TTS: 新建 `TtsService` 实现类，实现接口方法
 - 在 `AppModule.kt` 替换绑定即可
-
-
