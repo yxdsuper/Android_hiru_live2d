@@ -1,7 +1,7 @@
-﻿import axios from 'axios'
+import axios from 'axios'
 
 const request = axios.create({
-  baseURL: '/api',
+  baseURL: '',
   timeout: 10000
 })
 
@@ -17,9 +17,9 @@ request.interceptors.request.use(config => {
 // 响应拦截器
 request.interceptors.response.use(response => {
   const res = response.data
-  if (res.code !== 200) {
-    ElMessage.error(res.msg || '请求失败')
-    return Promise.reject(new Error(res.msg || '请求失败'))
+  if (res.code !== 0 && res.code !== 200) {
+    ElMessage.error(res.message || res.msg || '请求失败')
+    return Promise.reject(new Error(res.message || res.msg || '请求失败'))
   }
   return res
 }, error => {

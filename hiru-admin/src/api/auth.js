@@ -1,6 +1,6 @@
-﻿import request from './request'
+import request from './request'
 
-export function login(username, password) {
+function login(username, password) {
   return request({
     url: '/api/v1/auth/login',
     method: 'post',
@@ -11,9 +11,12 @@ export function login(username, password) {
   })
 }
 
-export function logout() {
+function logout() {
   return request({
     url: '/api/v1/auth/logout',
     method: 'post'
   })
 }
+
+export { login, logout }
+export default { login, logout }

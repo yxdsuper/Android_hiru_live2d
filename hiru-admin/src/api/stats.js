@@ -1,8 +1,11 @@
-﻿import request from './request'
+import request from './request'
 
-export function getOverview() {
+function getOverview() {
   return request({
     url: '/admin/api/stats/overview',
     method: 'get'
   })
 }
+
+export { getOverview }
+export default { getOverview }
