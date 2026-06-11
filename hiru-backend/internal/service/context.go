@@ -1,32 +1,30 @@
 package service
 
-import (
-	"context"
-	"strings"
+import "context"
 
-	"github.com/gogf/gf/v2/errors/gerror"
-	"github.com/gogf/gf/v2/net/ghttp"
-)
-
-func Claims(ctx context.Context) (*UserClaims, error) {
-	r := ghttp.RequestFromCtx(ctx)
-	if r == nil {
-		return nil, gerror.New("请求上下文不存在")
-	}
-	auth := r.Header.Get("Authorization")
-	if !strings.HasPrefix(auth, "Bearer ") {
-		return nil, gerror.New("未登录或登录已过期")
-	}
-	return Auth.ParseToken(strings.TrimPrefix(auth, "Bearer "))
+type UserClaims struct {
+	UserId   int64
+	Username string
+	Role     string
 }
 
-func AdminClaims(ctx context.Context) (*UserClaims, error) {
-	claims, err := Claims(ctx)
-	if err != nil {
-		return nil, err
+type (
+	ISystem interface {
+		Claims(ctx context.Context) (*UserClaims, error)
+		AdminClaims(ctx context.Context) (*UserClaims, error)
+		InitDatabase(ctx context.Context) error
 	}
-	if claims.Role != "admin" {
-		return nil, gerror.New("无管理员权限")
+)
+
+var localSystem ISystem
+
+func System() ISystem {
+	if localSystem == nil {
+		panic("implement not found for interface ISystem, forgot register?")
 	}
-	return claims, nil
+	return localSystem
+}
+
+func RegisterSystem(i ISystem) {
+	localSystem = i
 }

@@ -14,7 +14,7 @@ func NewV1() *ControllerV1 {
 }
 
 func (c *ControllerV1) Register(ctx context.Context, req *v1.RegisterReq) (res *v1.RegisterRes, err error) {
-	id, err := service.Auth.Register(ctx, req.Username, req.Email, req.Password)
+	id, err := service.Auth().Register(ctx, req.Username, req.Email, req.Password)
 	if err != nil {
 		return nil, err
 	}
@@ -22,7 +22,7 @@ func (c *ControllerV1) Register(ctx context.Context, req *v1.RegisterReq) (res *
 }
 
 func (c *ControllerV1) Login(ctx context.Context, req *v1.LoginReq) (res *v1.LoginRes, err error) {
-	token, user, err := service.Auth.Login(ctx, req.Username, req.Password)
+	token, user, err := service.Auth().Login(ctx, req.Username, req.Password)
 	if err != nil {
 		return nil, err
 	}

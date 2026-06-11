@@ -1,51 +1,37 @@
+// ================================================================================
+// Code generated and maintained by GoFrame CLI tool. DO NOT EDIT.
+// You can delete these comments if you wish manually maintain this interface file.
+// ================================================================================
+
 package service
 
 import (
 	"context"
-
-	"hiru-backend/internal/dao"
 	"hiru-backend/internal/model/do"
 	"hiru-backend/internal/model/entity"
 )
 
-type CharacterService struct{}
+type (
+	ICharacter interface {
+		PublicList(ctx context.Context) ([]*entity.Characters, error)
+		AdminList(ctx context.Context) ([]*entity.Characters, error)
+		Create(ctx context.Context, data do.Characters) (int64, error)
+		Update(ctx context.Context, id int64, data do.Characters) error
+		Delete(ctx context.Context, id int64) error
+	}
+)
 
-var Character = &CharacterService{}
+var (
+	localCharacter ICharacter
+)
 
-func (s *CharacterService) PublicList(ctx context.Context) ([]*entity.Characters, error) {
-	var list []*entity.Characters
-	err := dao.Characters.Ctx(ctx).Where(do.Characters{IsPublic: 1, Status: 1}).OrderDesc(dao.Characters.Columns().Id).Scan(&list)
-	return list, err
+func Character() ICharacter {
+	if localCharacter == nil {
+		panic("implement not found for interface ICharacter, forgot register?")
+	}
+	return localCharacter
 }
 
-func (s *CharacterService) AdminList(ctx context.Context) ([]*entity.Characters, error) {
-	if _, err := AdminClaims(ctx); err != nil {
-		return nil, err
-	}
-	var list []*entity.Characters
-	err := dao.Characters.Ctx(ctx).OrderDesc(dao.Characters.Columns().Id).Scan(&list)
-	return list, err
-}
-
-func (s *CharacterService) Create(ctx context.Context, data do.Characters) (int64, error) {
-	if _, err := AdminClaims(ctx); err != nil {
-		return 0, err
-	}
-	return dao.Characters.Ctx(ctx).Data(data).InsertAndGetId()
-}
-
-func (s *CharacterService) Update(ctx context.Context, id int64, data do.Characters) error {
-	if _, err := AdminClaims(ctx); err != nil {
-		return err
-	}
-	_, err := dao.Characters.Ctx(ctx).Where(do.Characters{Id: id}).Data(data).Update()
-	return err
-}
-
-func (s *CharacterService) Delete(ctx context.Context, id int64) error {
-	if _, err := AdminClaims(ctx); err != nil {
-		return err
-	}
-	_, err := dao.Characters.Ctx(ctx).Where(do.Characters{Id: id}).Delete()
-	return err
+func RegisterCharacter(i ICharacter) {
+	localCharacter = i
 }

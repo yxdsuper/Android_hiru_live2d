@@ -1,4 +1,5 @@
-import axios from 'axios'
+﻿import axios from 'axios'
+import { ElMessage } from 'element-plus'
 
 const request = axios.create({
   baseURL: '',
@@ -23,8 +24,18 @@ request.interceptors.response.use(response => {
   }
   return res
 }, error => {
-  console.error('request error:', error)
-  ElMessage.error(error.message || '网络错误')
+  if (error.response) {
+    const status = error.response.status
+    if (status === 401) {
+      localStorage.removeItem('token')
+      window.location.href = '/login'
+      return Promise.reject(error)
+    }
+    const res = error.response.data
+    ElMessage.error(res?.message || `请求错误 (${status})`)
+  } else {
+    ElMessage.error('网络连接失败，请检查网络')
+  }
   return Promise.reject(error)
 })
 

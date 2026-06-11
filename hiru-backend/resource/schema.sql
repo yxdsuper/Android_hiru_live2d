@@ -119,8 +119,13 @@ BEGIN
 END;
 
 -- 默认管理员：admin / admin123456
-INSERT OR IGNORE INTO users (username, email, password_hash, role, status)
-VALUES ('admin', 'admin@hiru.local', '240be518fabd2724f04be14830a6f692da6c6520ae930b97e966313d6e6755f1', 'admin', 1);
+INSERT INTO users (username, email, password_hash, role, status, deleted_at)
+VALUES ('admin', 'admin@hiru.local', 'fa7ffef3cdb0569fc2debc3ccb20bc4fbf2ca0279ad9ee39dcc8a9906c8a2740', 'admin', 1, NULL)
+ON CONFLICT(username) DO UPDATE SET
+  password_hash = excluded.password_hash,
+  role = 'admin',
+  status = 1,
+  deleted_at = NULL;
 
 INSERT OR IGNORE INTO characters (name, description, cover_url, model_url, version, is_public, status)
 VALUES ('Hiyori', '默认 Live2D 角色', '', '/models/hiyori_pro_t11.zip', '1.0.0', 1, 1);
