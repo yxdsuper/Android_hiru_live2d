@@ -31,4 +31,5 @@ dependencyResolutionManagement {
 
 rootProject.name = "Hiru"
 include(":app")
+include(":toy-app")
 include(":live2d")

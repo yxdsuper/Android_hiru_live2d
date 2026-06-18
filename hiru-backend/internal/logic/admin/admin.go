@@ -55,9 +55,14 @@ func (s *sAdmin) UserDetail(ctx context.Context, id int64) (*entity.Users, int, 
 	if user == nil {
 		return nil, 0, nil, gerror.New("用户不存在")
 	}
-	chatCount, _ := dao.ChatMessages.Ctx(ctx).Where(do.ChatMessages{UserId: id}).Count()
+	chatCount, err := dao.ChatMessages.Ctx(ctx).Where(do.ChatMessages{UserId: id}).Count()
+	if err != nil {
+		return nil, 0, nil, err
+	}
 	var memory *entity.Memories
-	_ = dao.Memories.Ctx(ctx).Where(do.Memories{UserId: id}).Scan(&memory)
+	if err = dao.Memories.Ctx(ctx).Where(do.Memories{UserId: id}).Scan(&memory); err != nil {
+		return nil, 0, nil, err
+	}
 	return user, chatCount, memory, nil
 }
 
@@ -102,7 +107,8 @@ func (s *sAdmin) Conversations(ctx context.Context, page, size int, userId int64
 		listModel = listModel.Where("m.user_id", userId)
 	}
 	if keyword != "" {
-		like := fmt.Sprintf("%%%s%%", keyword)
+		escaped := strings.NewReplacer("%", "\\%", "_", "\\_").Replace(keyword)
+		like := fmt.Sprintf("%%%s%%", escaped)
 		countModel = countModel.WhereLike("m.content", like)
 		listModel = listModel.WhereLike("m.content", like)
 	}

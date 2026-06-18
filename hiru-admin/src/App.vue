@@ -41,13 +41,14 @@
 
 <script setup>
 import { computed } from 'vue'
-import { useRouter } from 'vue-router'
+import { useRouter, useRoute } from 'vue-router'
 import { useStore } from '@/store'
 
 const store = useStore()
 const router = useRouter()
+const route = useRoute()
 const isLoggedIn = computed(() => !!store.token)
-const activeMenu = computed(() => window.location.pathname)
+const activeMenu = computed(() => route.path)
 
 const handleLogout = () => {
   store.logout()

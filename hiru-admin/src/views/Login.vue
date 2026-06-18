@@ -50,7 +50,12 @@ const handleLogin = async () => {
   loading.value = true
   try {
     const res = await api.login(loginForm.value.username, loginForm.value.password)
-    store.setToken(res.data.token)
+    const token = res.data?.token
+    if (!token) {
+      ElMessage.error('登录响应异常，未获取到令牌')
+      return
+    }
+    store.setToken(token)
     ElMessage.success('登录成功')
     router.push('/')
   } catch (err) {

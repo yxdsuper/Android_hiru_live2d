@@ -301,7 +301,7 @@ class MainActivity : FragmentActivity() {
         // 遍历模型播放动作
         for (i in models.indices) {
             if (models[i].modelSetting.getMotionCount(LAppDefine.MotionGroup.TAP_BODY.id) == 0) {
-                return
+                continue
             }
             models[i].startMotion(
                 LAppDefine.MotionGroup.TAP_BODY.id,

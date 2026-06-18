@@ -60,6 +60,9 @@ android {
         compose = true
         viewBinding = true
     }
+    androidResources {
+        noCompress += listOf("fst", "mdl", "conf", "ark", "mat", "arpa", "txt", "ivector", "bin", "map", "int", "raw")
+    }
     testOptions {
         unitTests.all { it.useJUnitPlatform() }
     }
@@ -110,7 +113,11 @@ dependencies {
     implementation(project(":live2d"))
     implementation(fileTree(mapOf("dir" to "../live2d/libs", "include" to listOf("*.aar"))))
     // 离线 ASR - Vosk 中文模型，无需联网，无调用费用（默认使用）
-    implementation("com.alphacephei:vosk-android:0.3.45")
+    // 必须使用 AAR 版 JNA，否则运行时会缺少 libjnidispatch.so
+    implementation("net.java.dev.jna:jna:5.13.0@aar")
+    implementation("com.alphacephei:vosk-android:0.3.45") {
+        exclude(group = "net.java.dev.jna", module = "jna")
+    }
     // 在线 ASR - 火山引擎（备选方案，可在设置页切换）
     implementation("com.bytedance.speechengine:speechengine_tob:0.0.14")
     // MultiDex - 32位手表必须，防止方法数超65535闪退

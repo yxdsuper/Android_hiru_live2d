@@ -9,7 +9,7 @@ data class RuntimeApiConfig(
     data class Ai(
         val baseUrl: String = "https://ark.cn-beijing.volces.com/api/v3",
         val apiKey: String = "6c071f12-4117-4778-b8ff-f3c2c8fc8fa7",
-        val model: String = "doubao-pro-4k",
+        val model: String = "doubao-seed-2-0-mini-260428",
         val timeoutMs: String = "",
         val systemPrompt: String = ""
     )
@@ -30,24 +30,24 @@ data class RuntimeApiConfig(
         val resourceId: String = "seed-tts-2.0"
     )
 
-    /**
-     * 检查关键配置是否完整
-     * 关键配置：AI(baseUrl, apiKey, model), ASR(全部), TTS(全部)
-     * timeoutMs 和 systemPrompt 允许为空
-     */
     fun isComplete(): Boolean {
-        return ai.baseUrl.isNotBlank() &&
+        val aiComplete = ai.baseUrl.isNotBlank() &&
             ai.apiKey.isNotBlank() &&
-            ai.model.isNotBlank() &&
-            asr.appId.isNotBlank() &&
-            asr.token.isNotBlank() &&
-            asr.address.isNotBlank() &&
-            asr.uri.isNotBlank() &&
-            asr.resourceId.isNotBlank() &&
-            tts.appId.isNotBlank() &&
+            ai.model.isNotBlank()
+        val ttsComplete = tts.appId.isNotBlank() &&
             tts.token.isNotBlank() &&
             tts.address.isNotBlank() &&
             tts.uri.isNotBlank() &&
             tts.resourceId.isNotBlank()
+        val asrComplete = when (asrEngine) {
+            "local" -> true
+            "online" -> asr.appId.isNotBlank() &&
+                asr.token.isNotBlank() &&
+                asr.address.isNotBlank() &&
+                asr.uri.isNotBlank() &&
+                asr.resourceId.isNotBlank()
+            else -> false
+        }
+        return aiComplete && asrComplete && ttsComplete
     }
 }

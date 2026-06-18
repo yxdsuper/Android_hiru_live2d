@@ -1,10 +1,10 @@
-package com.zx.hiru.ai
+﻿package com.zx.hiru.ai
 
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 
 /**
- * OpenAI API响应体
+ * OpenAI API响应
  */
 @Serializable
 data class AiResponse(
@@ -45,13 +45,14 @@ data class AiResponse(
         val text: String? = null,
         val action: String? = null,
         val tone: String? = null,
+        val vibration: Int? = null,
         val delay: String? = null,
         val memory: String? = null
     )
 
     /**
-     * 获取AI回复文本
-     * @return 回复内容，如果没有有效回复则返回null
+     * 获取AI响应文本
+     * @return 响应内容，如果没有成功返回则返回null
      */
     fun getText(): String? = choices.firstOrNull()?.message?.content
 }

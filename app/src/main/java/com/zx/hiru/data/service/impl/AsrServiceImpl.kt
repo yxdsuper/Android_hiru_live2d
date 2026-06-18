@@ -32,6 +32,10 @@ class AsrServiceImpl(
         hybridAsr.stopRecognition()
     }
 
+    override fun reload() {
+        hybridAsr.reload()
+    }
+
     override fun release() {
         hybridAsr.release()
     }

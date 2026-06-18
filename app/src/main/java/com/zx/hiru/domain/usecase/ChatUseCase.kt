@@ -1,19 +1,21 @@
-package com.zx.hiru.domain.usecase
+﻿package com.zx.hiru.domain.usecase
 
 import com.zx.hiru.data.repository.AiRepository
 import com.zx.hiru.data.repository.MemoryRepository
 import com.zx.hiru.domain.model.ChatState
+import com.zx.hiru.domain.model.ChatResponse
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flow
 
 /**
  * 对话 UseCase
  *
- * 单次 API 调用完成：验证 -> 思考 -> 回复 -> 记忆更新
+ * 单次 API 调用完成：验证 -> 查询 -> 响应 -> 记忆更新
  */
 class ChatUseCase(
     private val aiRepository: AiRepository,
-    private val memoryRepository: MemoryRepository
+    private val memoryRepository: MemoryRepository,
+    private val bleInteractionUseCase: BleInteractionUseCase
 ) {
     /**
      * 执行对话流程
@@ -24,7 +26,7 @@ class ChatUseCase(
         // 1. 获取当前记忆
         val currentMemory = memoryRepository.getMemory()
 
-        // 2. 调用 AI（验证、回复、记忆更新由 AI 在单次请求中完成）
+        // 2. 调用 AI验证、返回、记忆更新完成 AI 在单次调用完成
         emit(ChatState.Thinking)
         val result = aiRepository.chat(input, currentMemory)
 
@@ -39,6 +41,13 @@ class ChatUseCase(
                 emit(ChatState.Responding(response))
                 // 保存 AI 返回的记忆
                 response.memory?.let { memoryRepository.saveMemory(it) }
+                // BLE 振动联动：如果已连接设备，触发振动
+                if (bleInteractionUseCase.isConnected()) {
+                    val emotion = response.action ?: response.tone
+                    emotion?.let {
+                        bleInteractionUseCase(it, response.vibration)
+                    }
+                }
             }
             result.isFailure -> {
                 emit(ChatState.Error(result.exceptionOrNull()?.message ?: "Unknown error"))

@@ -5,6 +5,7 @@ import androidx.lifecycle.viewModelScope
 import com.zx.hiru.data.service.AsrService
 import com.zx.hiru.data.service.TtsService
 import com.zx.hiru.domain.model.ChatState
+import com.zx.hiru.domain.usecase.BleInteractionUseCase
 import com.zx.hiru.domain.usecase.ChatUseCase
 import com.zx.hiru.domain.usecase.ConfigUseCase
 import com.zx.hiru.domain.usecase.MotionUseCase
@@ -18,13 +19,12 @@ import kotlinx.coroutines.launch
 
 /**
  * 主页 ViewModel
- *
- * 管理 UI 状态、处理用户交互、协调 UseCase
  */
 class MainViewModel(
     private val chatUseCase: ChatUseCase,
     private val configUseCase: ConfigUseCase,
     private val motionUseCase: MotionUseCase,
+    private val bleInteractionUseCase: BleInteractionUseCase,
     private val asrService: AsrService,
     private val ttsService: TtsService
 ) : ViewModel() {
@@ -35,39 +35,47 @@ class MainViewModel(
     private val _chatState = MutableStateFlow<ChatState>(ChatState.Idle)
     val chatState: StateFlow<ChatState> = _chatState.asStateFlow()
 
-    // 当前对话
     private var currentAiResponse: String = ""
+    private var lastFinalText: String = ""
+    private var lastFinalAt: Long = 0L
 
     init {
         checkConfigAndStart()
     }
 
-    /**
-     * 检查配置并启动监听
-     */
     private fun checkConfigAndStart() {
         val isComplete = configUseCase.isConfigComplete()
         _uiState.update { it.copy(needsConfig = !isComplete) }
     }
 
-    /**
-     * 开始语音识别
-     */
     fun startListening() {
-        if (_uiState.value.isProcessing || _uiState.value.needsConfig) return
+        val state = _uiState.value
+        if (state.isListening || state.isProcessing || state.isSpeaking || state.needsConfig) return
 
         _uiState.update { it.copy(isListening = true, error = null) }
         asrService.startRecognition(object : AsrService.AsrCallback {
             override fun onResult(text: String, isFinal: Boolean) {
-                if (isFinal && text.isNotEmpty()) {
+                if (!isFinal) return
+
+                val finalText = text.trim()
+                if (finalText.length < 2 || isDuplicateFinalText(finalText)) {
+                    asrService.stopRecognition()
                     _uiState.update { it.copy(isListening = false) }
-                    processUserInput(text)
+                    viewModelScope.launch {
+                        delay(300)
+                        startListening()
+                    }
+                    return
                 }
+
+                asrService.stopRecognition()
+                _uiState.update { it.copy(isListening = false) }
+                processUserInput(finalText)
             }
 
             override fun onError(code: Int, message: String) {
-                _uiState.update { it.copy(isListening = false, error = "ASR错误: $message") }
-                // 自动重试
+                asrService.stopRecognition()
+                _uiState.update { it.copy(isListening = false, error = "ASR: $message") }
                 viewModelScope.launch {
                     delay(300)
                     startListening()
@@ -76,9 +84,14 @@ class MainViewModel(
         })
     }
 
-    /**
-     * 处理用户输入
-     */
+    private fun isDuplicateFinalText(text: String): Boolean {
+        val now = System.currentTimeMillis()
+        val duplicated = text == lastFinalText && now - lastFinalAt < 1500
+        lastFinalText = text
+        lastFinalAt = now
+        return duplicated
+    }
+
     private fun processUserInput(text: String) {
         _uiState.update { it.copy(isProcessing = true) }
 
@@ -89,9 +102,11 @@ class MainViewModel(
                 when (state) {
                     is ChatState.Thinking -> motionUseCase.startThinkingMotion()
                     is ChatState.Responding -> {
+                        asrService.stopRecognition()
                         motionUseCase.stopThinkingMotion()
                         currentAiResponse = state.response.text
                         state.response.action?.let { motionUseCase.playEmotionMotion(it) }
+                        bleInteractionUseCase(state.response.action ?: state.response.tone ?: "", state.response.vibration)
                         speak(state.response.text, state.response.tone)
                     }
                     is ChatState.Filtered -> {
@@ -108,10 +123,8 @@ class MainViewModel(
         }
     }
 
-    /**
-     * 语音合成
-     */
     private fun speak(text: String, tone: String?) {
+        asrService.stopRecognition()
         val emotion = EmotionMapper.mapToTtsEmotion(tone)
         ttsService.speak(text, emotion, object : TtsService.TtsCallback {
             override fun onPlayStart() {
@@ -120,30 +133,28 @@ class MainViewModel(
 
             override fun onPlayComplete() {
                 _uiState.update { it.copy(isSpeaking = false, isProcessing = false) }
-                // 记忆已在 ChatUseCase 中保存，直接重新监听
                 viewModelScope.launch {
+                    delay(300)
                     startListening()
                 }
             }
 
             override fun onError(code: Int, message: String) {
-                _uiState.update { it.copy(isSpeaking = false, isProcessing = false, error = "TTS错误: $message") }
-                startListening()
+                _uiState.update { it.copy(isSpeaking = false, isProcessing = false, error = "TTS: $message") }
+                viewModelScope.launch {
+                    delay(300)
+                    startListening()
+                }
             }
         })
     }
 
-    /**
-     * 配置已更新
-     */
     fun onConfigUpdated() {
+        asrService.reload()
         _uiState.update { it.copy(needsConfig = false) }
         startListening()
     }
 
-    /**
-     * 清除错误
-     */
     fun clearError() {
         _uiState.update { it.copy(error = null) }
     }

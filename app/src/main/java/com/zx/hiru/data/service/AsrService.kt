@@ -15,6 +15,11 @@ interface AsrService {
     fun stopRecognition()
 
     /**
+     * 重新加载语音识别配置
+     */
+    fun reload()
+
+    /**
      * 释放资源
      */
     fun release()

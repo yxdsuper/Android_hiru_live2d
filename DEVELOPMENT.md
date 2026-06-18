@@ -13,6 +13,7 @@
   - [4.3 Domain Layer](#43-domain-layer)
   - [4.4 Data Layer](#44-data-layer)
   - [4.5 Live2D 模块](#45-live2d-模块)
+  - [4.6 BLE 硬件互联模块](#46-ble-硬件互联模块)
 - [5. 后端设计 (可扩展)](#5-后端设计-可扩展)
   - [5.1 为什么需要后端](#51-为什么需要后端)
   - [5.2 后端架构](#52-后端架构)
@@ -23,6 +24,7 @@
   - [6.1 启动流程](#61-启动流程)
   - [6.2 语音对话流程](#62-语音对话流程)
   - [6.3 情感动作触发流程](#63-情感动作触发流程)
+  - [6.4 BLE 硬件互联流程](#64-ble-硬件互联流程)
 - [7. 配置管理](#7-配置管理)
   - [7.1 运行时配置](#71-运行时配置)
   - [7.2 构建配置](#72-构建配置)
@@ -36,6 +38,8 @@
   - [10.1 添加新功能](#101-添加新功能)
   - [10.2 更换 AI 服务](#102-更换-ai-服务)
   - [10.3 更换语音引擎](#103-更换语音引擎)
+  - [10.4 添加 BLE 硬件支持](#104-添加-ble-硬件支持)
+- [11. 相关文档](#11-相关文档)
 
 ---
 
@@ -43,10 +47,12 @@
 
 Hiru 是一个基于 Live2D 和大语言模型的 Android AI 虚拟伴侣应用。用户可以通过语音与虚拟角色进行持续对话，AI 会根据对话内容返回带有情感标签的回复，触发 Live2D 角色做出相应的表情和动作，实现沉浸式情感交互体验。
 
+**扩展功能**：支持通过 BLE 蓝牙与智能硬件（如虚拟飞机杯）互联，实现 AI 情感联动振动反馈，增强沉浸感。
+
 **项目特点：**
-- 完全离线 ASR/TTS (依赖火山引擎云端)
+- 完全客户端架构（可选后端扩展）
 - 支持任意 OpenAI 兼容 API
-- 情感驱动 Live2D 动作
+- 情感驱动 Live2D 动作 + BLE 硬件振动联动
 - 对话记忆功能
 - 运行时可配置所有 API 参数
 
@@ -65,6 +71,7 @@ Hiru 是一个基于 Live2D 和大语言模型的 Android AI 虚拟伴侣应用�
 | 多角色切换 | 支持切换不同 Live2D 角色 | 📌 计划 |
 | 对话历史查看 | 查看历史对话记录 | 📌 计划 |
 | 用户画像 | 基于记忆构建用户画像 | 📌 计划 |
+| **BLE 硬件互联** | 连接智能硬件，情感联动振动反馈 | 🚧 开发中 |
 
 ---
 
@@ -75,18 +82,26 @@ Hiru 是一个基于 Live2D 和大语言模型的 Android AI 虚拟伴侣应用�
 当前项目是纯客户端架构：
 
 ```
-┌─────────────────────────────────────────────────────────────┐
+┌─────────────────────────────────────────────────────────────────────┐
 │                     Android 客户端                            │
-│  ┌─────────┐ ┌─────────┐ ┌─────────┐ ┌─────────┐ ┌───────┐  │
-│  │   UI    │ │  Domain │ │  Data   │ │  ASR/TTS│ │ Live2D│  │
-│  └─────────┘ └─────────┘ └─────────┘ └─────────┘ └───────┘  │
-└─────────────────────────────────────────────────────────────┘
+│  ┌─────────┐ ┌─────────┐ ┌─────────┐ ┌─────────┐ ┌───────┐ ┌─────┐ │
+│  │   UI    │ │  Domain │ │  Data   │ │  ASR/TTS│ │ Live2D│ │ BLE │ │
+│  └─────────┘ └─────────┘ └─────────┘ └─────────┘ └───────┘ └─────┘ │
+└─────────────────────────────────────────────────────────────────────┘
                               │
                               ▼
-┌─────────────────────────────────────────────────────────────┐
+┌─────────────────────────────────────────────────────────────────────┐
 │                   第三方服务                                  │
 │  OpenAI 兼容 API  │  火山引擎 ASR  │  火山引擎 TTS            │
-└─────────────────────────────────────────────────────────────┘
+└─────────────────────────────────────────────────────────────────────┘
+                              ▲
+                              │
+┌─────────────────────────────────────────────────────────────────────┐
+│                     BLE 智能硬件 (虚拟飞机杯)                      │
+│  ┌─────────┐ ┌─────────┐ ┌─────────┐                            │
+│  │ 传感器 │ │ 振动马达 │ │  BLE   │                            │
+│  └─────────┘ └─────────┘ └─────────┘                            │
+└─────────────────────────────────────────────────────────────────────┘
 ```
 
 扩展为全栈架构：
@@ -124,6 +139,7 @@ Hiru 是一个基于 Live2D 和大语言模型的 Android AI 虚拟伴侣应用�
 | OkHttp | - | 网络请求 |
 | Kotlin Serialization | - | JSON 序列化 |
 | Live2D Android SDK | - | 2D 角色渲染 |
+| Android BLE | - | 蓝牙低功耗通信 |
 | JUnit 5 | - | 单元测试 |
 | MockK | - | 测试 Mock |
 
@@ -163,6 +179,16 @@ app/src/main/java/com/zx/hiru/
 │   ├── AiResponse.kt
 │   ├── DialogValidator.kt
 │   └── MemoryManager.kt
+├── ble/                      # ✨ BLE 硬件互联模块
+│   ├── BleManager.kt          # BLE 连接管理
+│   ├── BleFrameParser.kt     # 帧打包/解包 + CRC8 校验
+│   ├── BleRepository.kt      # BLE 数据仓库接口
+│   ├── impl/                 # 实现
+│   │   ├── BleManagerImpl.kt
+│   │   └── BleRepositoryImpl.kt
+│   └── model/               # 数据模型
+│       ├── BleDeviceState.kt
+│       └── SensorData.kt
 ├── cache/                    # 缓存管理
 │   ├── CacheKeys.kt
 │   └── CacheManager.kt
@@ -196,7 +222,8 @@ app/src/main/java/com/zx/hiru/
 │       ├── ChatUseCase.kt
 │       ├── ConfigUseCase.kt
 │       ├── MemoryUseCase.kt
-│       └── MotionUseCase.kt
+│       ├── MotionUseCase.kt
+│       └── BleInteractionUseCase.kt # BLE 互动用例
 ├── tts/                      # 遗留: TTS/ASR 管理 (逐步迁移到 Data)
 │   ├── AsrManager.kt
 │   ├── EmotionMapper.kt
@@ -242,6 +269,8 @@ live2d/                         # Live2D 独立模块
     val isSpeaking: Boolean = false,    // 是否正在播放语音
     val isProcessing: Boolean = false,  // 是否正在处理对话
     val needsConfig: Boolean = false,   // 是否需要配置
+    val bleConnected: Boolean = false,  // BLE 是否已连接
+    val bleBattery: Int = 0,           // BLE 设备电量百分比
     val error: String? = null          // 错误信息
   )
   ```
@@ -258,14 +287,15 @@ live2d/                         # Live2D 独立模块
 
 | UseCase | 职责 |
 |---------|------|
-| **ChatUseCase** | 执行完整对话流程：验证 -> AI 请求 -> 返回结果 |
+| **ChatUseCase** | 执行完整对话流程：验证 → AI 请求 → 返回结果 |
 | **MemoryUseCase** | 管理对话记忆，更新和获取上下文 |
 | **ConfigUseCase** | 加载保存运行时配置，检查配置完整性 |
 | **MotionUseCase** | 触发 Live2D 动作，包括思考动作和情感动作 |
+| **BleInteractionUseCase** | 协调 BLE 硬件互动：解析传感器数据 + 下发振动指令 |
 
 **领域模型:**
 - **ChatState**: 对话状态密封类：`Idle`/`Validating`/`Filtered`/`Thinking`/`Responding`/`Error`
-- **ChatResponse**: AI 回复，包含文本、语气、动作标签
+- **ChatResponse**: AI 回复，包含文本、语气、动作标签、振动强度
 
 ### 4.4 Data Layer
 
@@ -282,6 +312,7 @@ live2d/                         # Live2D 独立模块
 **Services:**
 - **AsrService**: 语音识别接口，封装 AsrManager
 - **TtsService**: 语音合成接口，封装 TtsManager
+- **BleService**: BLE 硬件接口，封装 BleManager
 
 ### 4.5 Live2D 模块
 
@@ -296,6 +327,16 @@ live2d/                         # Live2D 独立模块
 - `LAppLive2DManager`: 单例，管理 Live2D 模型
 - `LAppModel`: 模型实例，处理参数更新
 - `LAppView`: 自定义 View，渲染和触摸处理
+
+### 4.6 BLE 硬件互联模块
+
+独立分层，职责：
+- **`ble/` 目录** → BLE 扫描、连接、收发数据管理
+- **`BleFrameParser`** → 按照标准协议打包/解包帧、CRC8 校验
+- **`BleRepository`** → 提供设备状态、传感器数据给上层 UseCase
+- **`BleInteractionUseCase`** → 根据 AI 情感下发振动指令
+
+详细协议规范见: [docs/BLE-Hardware-Interconnection.md](./BLE-Hardware-Interconnection.md)
 
 ---
 
@@ -420,7 +461,8 @@ CREATE TABLE chat_messages (
   role VARCHAR(20) NOT NULL,
   content TEXT NOT NULL,
   emotion VARCHAR(50) DEFAULT NULL,
-  created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+  created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  deleted_at TIMESTAMP DEFAULT NULL
 );
 
 -- 用户配置表
@@ -496,7 +538,7 @@ npm run dev
 ```bash
 npm run build
 ```
-产物在 `dist/` 目录，可直接部署到 Nginx 或 CDN。
+产物在 `dist/` 目录，可直接部署到 Nginx 或 CDN.
 
 ---
 
@@ -532,8 +574,9 @@ sequenceDiagram
     participant AI as AiRepository
     participant MO as MotionUseCase
     participant TTS as TtsService
+    participant BLE as BleInteractionUseCase
 
-    Note over VM,TTS: 用户说话完毕
+    Note over VM,BLE: 用户说话完毕
     ASR->>VM: onResult(text, final=true)
     VM->>UC: ChatUseCase.execute(text)
 
@@ -552,6 +595,7 @@ sequenceDiagram
         UC-->>VM: ChatState.Responding(response)
         VM->>MO: stopThinkingMotion()
         VM->>MO: playEmotionMotion(response.action)
+        VM->>BLE: triggerVibration(response.emotion, response.vibration)
 
         VM->>TTS: speak(response.text, response.tone)
 
@@ -568,15 +612,47 @@ AI 返回格式示例:
 {
   "text": "你好呀！很高兴见到你～",
   "tone": "happy",
-  "action": "happy"
+  "action": "happy",
+  "vibration": 85
 }
 ```
 
 流程:
-1. AI 返回 `action` 情感标签
+1. AI 返回 `action` 情感标签 + 可选 `vibration` 强度
 2. `MotionUseCase` 根据标签映射到动作序号
 3. `LAppLive2DManager` 播放对应动作
-4. Live2D 模型展示对应表情/动作
+4. `BleInteractionUseCase` 根据情感/显式强度下发振动指令到 BLE 硬件
+
+### 6.4 BLE 硬件互联流程
+
+```mermaid
+sequenceDiagram
+    participant U as 用户
+    participant A as Hiru APP
+    participant D as BLE 智能硬件
+
+    U->>A: 打开 BLE 连接弹窗
+    A->>A: 扫描周边设备
+    U->>A: 选择目标设备
+    A->>D: 发起 GATT 连接
+    A->>D: 使能 Notify 特征
+    A->>D: 发送 0x01 启动指令
+    D->>A: 0x81 0x00 应答
+
+    loop 对话中
+        D->>A: 定时上报 0x82 状态 + 0x83 传感器数据
+        A->>A: 更新 UI 电量、频率、力度显示
+        AI 返回响应->>A: 包含 emotion/vibration
+        A->>D: 下发 0x12 瞬时振动强度指令
+        D->>A: 0x81 0x00 应答
+    end
+
+    U->>A: 用户主动断开
+    A->>D: 发送 0x02 停止指令
+    A->>D: 断开 GATT 连接
+```
+
+详细协议规范参见 [docs/BLE-Hardware-Interconnection.md](./BLE-Hardware-Interconnection.md)
 
 ---
 
@@ -607,7 +683,12 @@ data class RuntimeApiConfig(
     val ttsToken: String = "",
     val ttsAddress: String = "wss://openspeech.bytedance.com",
     val ttsUri: String = "/api/v3/tts/bidirection",
-    val ttsResourceId: String = "seed-tts-2.0"
+    val ttsResourceId: String = "seed-tts-2.0",
+
+    // BLE 配置
+    val bleAutoConnect: Boolean = false,    // 是否自动连接上次设备
+    val bleLastDeviceAddress: String = "", // 上次连接设备地址
+    val bleDefaultVibrationIntensity: Int = 50 // 默认振动强度
 )
 ```
 
@@ -659,6 +740,7 @@ cd Android_hiru_live2d
 6. 首次启动会弹出配置对话框，填入:
    - OpenAI 兼容 API 的 `baseUrl` 和 `apiKey`
    - 火山引擎语音服务的 `appId` 和 `token`
+   - (可选) 打开 BLE 设置选择要连接的硬件
 
 命令行编译:
 ```bash
@@ -670,7 +752,6 @@ cd Android_hiru_live2d
 **后端 (GoFrame):**
 ```bash
 cd hiru-backend
-gf init  # 初始化项目
 # 修改 manifest/config/config.yaml 配置 SQLite 和 Redis
 go run main.go
 ```
@@ -696,11 +777,13 @@ npm run dev
   - 所有代码使用 Kotlin，遗留代码逐步迁移
   - 遵循 Clean Architecture: Domain 不依赖任何其他层，Data 实现 Domain 接口，UI 依赖 Domain
   - 使用 Koin 依赖注入，不要硬编码
+  - BLE 模块遵循同样分层架构: domain → data → ui
 
 - **后端 (GoFrame):**
-  - 遵循 GoFrame 官方分层: Controller → Service → Dao → Model
+  - 遵循 GoFrame 官方分层: Controller → Service Interface → Logic 实现 → Dao → Model
+  - 符合本次重构后规范: `service` 层只保留接口定义，`logic` 层放业务实现
   - 使用 GoFrame ORM，不手写 SQL 除非必要
-  - 统一返回格式: `gf.Response.Success(data)` / `gf.Response.Error(err)`
+  - 统一返回格式: GoFrame `MiddlewareHandlerResponse` 自动处理
 
 - **管理后台**:
   - 遵循 Vue 3 Composition API 风格
@@ -718,6 +801,7 @@ npm run dev
 - UseCase 业务逻辑
 - ViewModel 状态转换
 - Repository 数据处理
+- BLE 帧解析/打包单元测试
 
 ---
 
@@ -773,9 +857,29 @@ npm run build
 - 返回文本 `text`
 - 可选语气标签 `tone`
 - 可选动作标签 `action`
+- 可选振动强度 `vibration` (0~100)
 
 ### 10.3 更换语音引擎
 
 - ASR: 新建 `AsrService` 实现类，实现接口方法
 - TTS: 新建 `TtsService` 实现类，实现接口方法
 - 在 `AppModule.kt` 替换绑定即可
+
+### 10.4 添加 BLE 硬件支持
+
+已有完整协议框架，只需要:
+1. 根据硬件厂商提供的自定义数据格式，修改 `BleRepositoryImpl` 中的解析逻辑
+   - `0x82` 状态解析
+   - `0x83` 传感器数据解析
+   - 控制指令封装
+2. 在 UI 添加对应配置项
+3. 测试连接和数据收发
+
+完整协议文档: [docs/BLE-Hardware-Interconnection.md](./BLE-Hardware-Interconnection.md)
+
+---
+
+## 11. 相关文档
+
+- [BLE 硬件互联开发文档](./docs/BLE-Hardware-Interconnection.md)
+- [Live2D 运行时配置设计](./docs/2026-04-03-runtime-config-settings-live2d-design.md)

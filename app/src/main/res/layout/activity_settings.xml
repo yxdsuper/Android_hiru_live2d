@@ -197,6 +197,34 @@
                         android:textSize="16sp"
                         android:textStyle="bold" />
 
+                    <RadioGroup
+                        android:id="@+id/rg_asr_engine"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="8dp"
+                        android:orientation="horizontal">
+
+                        <RadioButton
+                            android:id="@+id/rb_asr_local"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:checked="true"
+                            android:text="本地 Vosk" />
+
+                        <RadioButton
+                            android:id="@+id/rb_asr_online"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:layout_marginStart="16dp"
+                            android:text="在线火山" />
+                    </RadioGroup>
+
+                    <LinearLayout
+                        android:id="@+id/ll_asr_online_config"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:orientation="vertical">
+
                     <!-- App ID -->
                     <TextView
                         android:layout_width="wrap_content"
@@ -286,6 +314,8 @@
                         android:inputType="text"
                         android:singleLine="true"
                         android:textSize="14sp" />
+
+                    </LinearLayout>
 
                 </LinearLayout>
             </androidx.cardview.widget.CardView>

@@ -50,6 +50,16 @@ func (s *sSystem) InitDatabase(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	_, err = g.DB().Exec(ctx, string(content))
-	return err
+	// 按分号分割后逐条执行，避免 Exec 只执行第一条语句
+	statements := strings.Split(string(content), ";")
+	for _, stmt := range statements {
+		stmt = strings.TrimSpace(stmt)
+		if stmt == "" {
+			continue
+		}
+		if _, err = g.DB().Exec(ctx, stmt); err != nil {
+			return err
+		}
+	}
+	return nil
 }

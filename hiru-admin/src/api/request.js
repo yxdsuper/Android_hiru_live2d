@@ -1,5 +1,6 @@
 ﻿import axios from 'axios'
 import { ElMessage } from 'element-plus'
+import router from '@/router'
 
 const request = axios.create({
   baseURL: '',
@@ -28,7 +29,7 @@ request.interceptors.response.use(response => {
     const status = error.response.status
     if (status === 401) {
       localStorage.removeItem('token')
-      window.location.href = '/login'
+      router.push('/login')
       return Promise.reject(error)
     }
     const res = error.response.data

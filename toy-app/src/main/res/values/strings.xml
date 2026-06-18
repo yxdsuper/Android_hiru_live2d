@@ -1,0 +1,15 @@
+<resources>
+    <string name="app_name">ToyCup</string>
+    <string name="start_advertising">开始广播等待连接</string>
+    <string name="stop_advertising">停止广播</string>
+    <string name="device_state">设备状态</string>
+    <string name="running">运行中</string>
+    <string name="stopped">已停止</string>
+    <string name="battery">电量</string>
+    <string name="simulation">传感器模拟</string>
+    <string name="frequency">收缩频率: %d 次/分钟</string>
+    <string name="avg_intensity">平均力度: %.1f</string>
+    <string name="peak_intensity">峰值力度: %.1f</string>
+    <string name="contraction_count">累计收缩: %d 次</string>
+    <string name="randomize">随机生成新数据</string>
+</resources>
