@@ -5,6 +5,7 @@ import android.app.Application
 import com.zx.hiru.cache.CacheManager
 import com.zx.hiru.config.AppConfig
 import com.zx.hiru.config.RuntimeConfigRepository
+import com.zx.hiru.data.local.JwtManager
 import com.zx.hiru.di.appModule
 import org.koin.android.ext.koin.androidContext
 import org.koin.core.context.startKoin
@@ -21,6 +22,9 @@ class HiruApplication : Application () {
 
         // 初始化缓存
         CacheManager.init(this)
+
+        // 初始化 JWT 管理器
+        JwtManager.init(this)
 
         // 初始化 Koin
         startKoin {

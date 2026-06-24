@@ -25,9 +25,6 @@ func init() {
 }
 
 func (s *sAdmin) Users(ctx context.Context, page, size int) ([]*entity.Users, int, error) {
-	if _, err := service.System().AdminClaims(ctx); err != nil {
-		return nil, 0, err
-	}
 	if page < 1 {
 		page = 1
 	}
@@ -45,9 +42,6 @@ func (s *sAdmin) Users(ctx context.Context, page, size int) ([]*entity.Users, in
 }
 
 func (s *sAdmin) UserDetail(ctx context.Context, id int64) (*entity.Users, int, *entity.Memories, error) {
-	if _, err := service.System().AdminClaims(ctx); err != nil {
-		return nil, 0, nil, err
-	}
 	var user *entity.Users
 	if err := dao.Users.Ctx(ctx).Where(do.Users{Id: id}).Scan(&user); err != nil {
 		return nil, 0, nil, err
@@ -67,15 +61,12 @@ func (s *sAdmin) UserDetail(ctx context.Context, id int64) (*entity.Users, int, 
 }
 
 func (s *sAdmin) UpdateUserStatus(ctx context.Context, id int64, status int) error {
-	if _, err := service.System().AdminClaims(ctx); err != nil {
-		return err
-	}
 	_, err := dao.Users.Ctx(ctx).Where(do.Users{Id: id}).Data(do.Users{Status: status}).Update()
 	return err
 }
 
 func (s *sAdmin) DeleteUser(ctx context.Context, id int64) error {
-	claims, err := service.System().AdminClaims(ctx)
+	claims, err := service.GetClaimsFromCtx(ctx)
 	if err != nil {
 		return err
 	}
@@ -87,9 +78,6 @@ func (s *sAdmin) DeleteUser(ctx context.Context, id int64) error {
 }
 
 func (s *sAdmin) Conversations(ctx context.Context, page, size int, userId int64, keyword string) ([]g.Map, int, error) {
-	if _, err := service.System().AdminClaims(ctx); err != nil {
-		return nil, 0, err
-	}
 	if page < 1 {
 		page = 1
 	}
@@ -123,9 +111,6 @@ func (s *sAdmin) Conversations(ctx context.Context, page, size int, userId int64
 }
 
 func (s *sAdmin) StatsOverview(ctx context.Context) (userCount, chatCount, activeToday, characterCount int, err error) {
-	if _, err = service.System().AdminClaims(ctx); err != nil {
-		return
-	}
 	if userCount, err = dao.Users.Ctx(ctx).Count(); err != nil {
 		return
 	}

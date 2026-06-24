@@ -2,7 +2,7 @@ import request from './request'
 
 function login(username, password) {
   return request({
-    url: '/api/v1/auth/login',
+    url: '/admin/api/auth/login',
     method: 'post',
     data: {
       username,
@@ -13,7 +13,7 @@ function login(username, password) {
 
 function logout() {
   return request({
-    url: '/api/v1/auth/logout',
+    url: '/admin/api/auth/logout',
     method: 'post'
   })
 }

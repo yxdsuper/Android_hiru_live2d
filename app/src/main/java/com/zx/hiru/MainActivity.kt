@@ -21,7 +21,9 @@ import androidx.core.content.ContextCompat
 import androidx.core.view.WindowCompat
 import androidx.fragment.app.FragmentActivity
 import androidx.lifecycle.lifecycleScope
+import com.zx.hiru.data.local.JwtManager
 import com.zx.hiru.ui.settings.SettingsActivity
+import com.zx.hiru.ui.login.LoginActivity
 import com.zx.hiru.databinding.ActivityMainBinding
 import com.zx.hiru.domain.model.ChatState
 import com.zx.hiru.ui.main.MainViewModel
@@ -56,6 +58,15 @@ class MainActivity : FragmentActivity() {
     // Activity创建时调用
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+
+        // JWT 校验：未登录或 Token 过期则跳转登录页
+        if (!JwtManager.isTokenValid()) {
+            val intent = Intent(this, LoginActivity::class.java)
+            startActivity(intent)
+            finish()
+            return
+        }
+
         dataBinding = ActivityMainBinding.inflate(layoutInflater)
         setContentView(dataBinding.root)
 

@@ -1,8 +1,3 @@
-// ================================================================================
-// Code generated and maintained by GoFrame CLI tool. DO NOT EDIT.
-// You can delete these comments if you wish manually maintain this interface file.
-// ================================================================================
-
 package service
 
 import (
@@ -12,11 +7,19 @@ import (
 
 type (
 	IAuth interface {
-		HashPassword(password string) string
-		Register(ctx context.Context, username string, email string, password string) (int64, error)
-		Login(ctx context.Context, username string, password string) (string, *entity.Users, error)
-		MakeToken(userId int64, username string, role string) string
-		ParseToken(token string) (*UserClaims, error)
+		// 邮箱验证码登录（移动端）
+		SendCode(ctx context.Context, email string) error
+		LoginByEmail(ctx context.Context, email, code string) (*entity.Users, string, error)
+
+		// 管理端登录（用户名+密码，保留兼容）
+		LoginAdmin(ctx context.Context, username, password string) (string, *entity.Users, error)
+
+		// JWT 解析（双密钥隔离）
+		ParseMobileToken(token string) (*UserClaims, error)
+		ParseAdminToken(token string) (*UserClaims, error)
+
+		// 登出（拉黑 JWT）
+		Logout(ctx context.Context, token string) error
 	}
 )
 
