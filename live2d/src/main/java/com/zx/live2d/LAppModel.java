@@ -434,7 +434,7 @@ public class LAppModel extends CubismUserModel {
             float value = LipSyncManager.getInstance().getMouthValue();
             for (int i = 0; i < lipSyncIds.size(); i++) {
                 CubismId lipSyncId = lipSyncIds.get(i);
-                model.addParameterValue(lipSyncId, value, 0.8f);
+                model.addParameterValue(lipSyncId, value, 1.0f);
             }
         }
 
@@ -849,6 +849,8 @@ public class LAppModel extends CubismUserModel {
         for (int i = 0; i < lipSyncIdCount; i++) {
             lipSyncIds.add(modelSetting.getLipSyncParameterId(i));
         }
+        // 口型常驻开启：无音频时音量为0自然闭嘴
+        this.lipSync = true;
 
         if (modelSetting == null || modelMatrix == null) {
             LAppPal.printLog("Failed to setupModel().");
@@ -983,6 +985,8 @@ public class LAppModel extends CubismUserModel {
         for (int i = 0; i < lipSyncIdCount; i++) {
             lipSyncIds.add(modelSetting.getLipSyncParameterId(i));
         }
+        // 口型常驻开启：无音频时音量为0自然闭嘴
+        this.lipSync = true;
 
         if (modelSetting == null || modelMatrix == null) {
             LAppPal.printLog("Failed to setupModelWithCallback().");
@@ -1095,6 +1099,8 @@ public class LAppModel extends CubismUserModel {
         for (int i = 0; i < lipSyncIdCount; i++) {
             lipSyncIds.add(modelSetting.getLipSyncParameterId(i));
         }
+        // 口型常驻开启：无音频时音量为0自然闭嘴
+        this.lipSync = true;
 
         if (modelSetting == null || modelMatrix == null) {
             LAppPal.printLog("Failed to setupModelFromData().");

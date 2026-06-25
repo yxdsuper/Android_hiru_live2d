@@ -14,10 +14,10 @@ class LipSyncManager private constructor() {
 
     companion object {
         private const val TAG = "LipSyncManager"
-        private const val SMOOTHING_WINDOW_SIZE = 5
-        private const val VOLUME_MULTIPLIER = 2.0f  // 放大音量以获得更明显的嘴部动作
-        private const val MIN_THRESHOLD = 0.05f     // 最小阈值，过滤噪音
-        private const val DECAY_TIMEOUT_MS = 50L    // 超时时间，超过此时间无更新则开始衰减
+        private const val SMOOTHING_WINDOW_SIZE = 3
+        private const val VOLUME_MULTIPLIER = 5.0f  // 放大音量以获得更明显的嘴部动作
+        private const val MIN_THRESHOLD = 0.01f     // 最小阈值，过滤噪音
+        private const val DECAY_TIMEOUT_MS = 120L   // 超时时间，超过此时间无更新则开始衰减
         private const val DECAY_RATE = 0.3f         // 每帧衰减比例
 
         @Volatile

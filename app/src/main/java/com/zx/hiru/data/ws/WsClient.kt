@@ -33,9 +33,11 @@ class WsClient(
         fun onConnected()
         fun onDisconnected(code: Int, reason: String)
         fun onReply(text: String, emotion: String, intensity: Double, emotionDuration: Int, viseme: List<Int>)
+        fun onEmotion(emotion: String)
         fun onError(message: String)
         fun onAudioData(data: ByteArray)
         fun onAudioDone()
+        fun onIdle()
     }
 
     private val httpClient = OkHttpClient.Builder()
@@ -155,8 +157,14 @@ class WsClient(
                 "error" -> {
                     listener.onError(json.optString("msg", "未知错误"))
                 }
+                "emotion" -> {
+                    listener.onEmotion(json.optString("emotion", "happy"))
+                }
                 "audio_done" -> {
                     listener.onAudioDone()
+                }
+                "idle" -> {
+                    listener.onIdle()
                 }
             }
         } catch (e: Exception) {

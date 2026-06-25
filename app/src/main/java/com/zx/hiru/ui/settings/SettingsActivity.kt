@@ -8,14 +8,18 @@ import android.view.View
 import android.widget.EditText
 import android.widget.ImageView
 import android.widget.LinearLayout
+import android.widget.RadioButton
 import android.widget.RadioGroup
 import android.widget.TextView
 import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
 import androidx.lifecycle.lifecycleScope
 import com.zx.hiru.R
+import com.zx.hiru.MainActivity
+import com.zx.hiru.cache.CacheManager
 import com.zx.hiru.config.AppConfig
 import com.zx.hiru.config.RuntimeApiConfig
+import com.zx.live2d.LAppLive2DManager
 import kotlinx.coroutines.launch
 import org.koin.androidx.viewmodel.ext.android.viewModel
 
@@ -45,6 +49,9 @@ class SettingsActivity : AppCompatActivity() {
     private lateinit var etTtsAddress: EditText
     private lateinit var etTtsUri: EditText
     private lateinit var etTtsResourceId: EditText
+
+    private lateinit var rgLive2dModel: RadioGroup
+    private var modelDirList: List<String> = emptyList()
 
     private var isMandatory: Boolean = false
 
@@ -117,6 +124,54 @@ class SettingsActivity : AppCompatActivity() {
         rgAsrEngine.setOnCheckedChangeListener { _, _ ->
             updateAsrOnlineConfigVisibility(currentAsrEngine())
         }
+
+        rgLive2dModel = findViewById(R.id.rg_live2d_model)
+        setupLive2DModelOptions()
+    }
+
+    /**
+     * 填充 Live2D 模型选项，并勾选当前保存的模型
+     */
+    private fun setupLive2DModelOptions() {
+        modelDirList = try {
+            LAppLive2DManager.getInstance().modelDirList
+        } catch (e: Exception) {
+            emptyList()
+        }
+
+        rgLive2dModel.removeAllViews()
+        if (modelDirList.isEmpty()) {
+            val tv = TextView(this).apply {
+                text = "未找到可用模型"
+                textSize = 14f
+                setTextColor(Color.parseColor("#999999"))
+            }
+            rgLive2dModel.addView(tv)
+            return
+        }
+
+        modelDirList.forEachIndexed { index, name ->
+            val rb = RadioButton(this).apply {
+                id = View.generateViewId()
+                text = name
+                textSize = 15f
+                tag = index
+            }
+            rgLive2dModel.addView(rb)
+        }
+
+        val savedIndex = CacheManager.getUserInfo(MainActivity.KEY_LIVE2D_MODEL_INDEX, 0)
+            .coerceIn(0, modelDirList.size - 1)
+        (rgLive2dModel.getChildAt(savedIndex) as? RadioButton)?.isChecked = true
+    }
+
+    /**
+     * 当前选中的模型索引
+     */
+    private fun currentModelIndex(): Int {
+        val checkedId = rgLive2dModel.checkedRadioButtonId
+        if (checkedId == View.NO_ID) return -1
+        return (rgLive2dModel.findViewById<RadioButton>(checkedId)?.tag as? Int) ?: -1
     }
 
     private fun setupWhiteStatusBar() {
@@ -186,6 +241,11 @@ class SettingsActivity : AppCompatActivity() {
     private fun saveConfig() {
         if (!checkInput()) {
             return
+        }
+        // 持久化 Live2D 模型选择
+        val modelIndex = currentModelIndex()
+        if (modelIndex >= 0) {
+            CacheManager.saveUserInfo(MainActivity.KEY_LIVE2D_MODEL_INDEX, modelIndex)
         }
         viewModel.saveConfig(buildConfigFromUi())
     }

@@ -64,13 +64,9 @@ func init() {
 	service.RegisterTts(New())
 }
 
-// Synthesize 文本转语音，调用火山引擎双向流式 TTS
-// 返回 PCM 16k 单声道音频数据
-func (s *sTts) Synthesize(ctx context.Context, text, emotion string) ([]byte, error) {
-	if text == "" {
-		return nil, nil
-	}
-
+// dialTtsConn 建立 WebSocket 连接并完成 StartConnection 握手
+// 返回的连接可用于多次 session（连接复用）
+func dialTtsConn(ctx context.Context) (*websocket.Conn, error) {
 	appId := g.Cfg().MustGet(ctx, "tts.appId").String()
 	token := g.Cfg().MustGet(ctx, "tts.token").String()
 	address := g.Cfg().MustGet(ctx, "tts.address").String()
@@ -81,7 +77,6 @@ func (s *sTts) Synthesize(ctx context.Context, text, emotion string) ([]byte, er
 		return nil, gerror.New("TTS 配置不完整")
 	}
 
-	// 1. 建立 WebSocket 连接
 	wsUrl := address + uri
 	header := http.Header{}
 	header.Set("X-Api-Resource-Id", resourceId)
@@ -110,25 +105,33 @@ func (s *sTts) Synthesize(ctx context.Context, text, emotion string) ([]byte, er
 		g.Log().Errorf(ctx, "TTS WebSocket dial failed: %v, url=%s, %s", err, wsUrl, respBody)
 		return nil, gerror.Wrapf(err, "TTS 连接失败 %s", respBody)
 	}
-	defer conn.Close()
 
-	sessionId := fmt.Sprintf("hiru-%d", time.Now().UnixNano())
-
-	// 2. StartConnection
+	// StartConnection（连接级握手，整个连接生命周期只需一次）
 	conn.SetWriteDeadline(time.Now().Add(10 * time.Second))
 	if err := conn.WriteMessage(websocket.BinaryMessage,
 		buildTtsFrame(eventStartConnection, "", []byte("{}"))); err != nil {
+		conn.Close()
 		return nil, gerror.Wrap(err, "TTS StartConnection 发送失败")
 	}
 	conn.SetReadDeadline(time.Now().Add(10 * time.Second))
 	if _, ev, _, err := readTtsMessage(conn); err != nil {
+		conn.Close()
 		return nil, gerror.Wrap(err, "TTS StartConnection 响应失败")
 	} else if ev != eventConnectionStarted {
 		g.Log().Debugf(ctx, "TTS connection event: %d", ev)
 	}
 	g.Log().Debug(ctx, "TTS connected")
+	return conn, nil
+}
 
-	// 3. StartSession
+// synthesizeOnConn 在已建立的连接上执行一次完整 session 合成一句文本
+func synthesizeOnConn(ctx context.Context, conn *websocket.Conn, text string) ([]byte, error) {
+	if text == "" {
+		return nil, nil
+	}
+	sessionId := fmt.Sprintf("hiru-%d", time.Now().UnixNano())
+
+	// StartSession
 	sessionPayload, _ := json.Marshal(map[string]interface{}{
 		"event":     eventStartSession,
 		"namespace": "BidirectionalTTS",
@@ -153,7 +156,7 @@ func (s *sTts) Synthesize(ctx context.Context, text, emotion string) ([]byte, er
 	}
 	g.Log().Debug(ctx, "TTS session started")
 
-	// 4. TaskRequest（提交合成文本）
+	// TaskRequest（提交合成文本）
 	taskPayload, _ := json.Marshal(map[string]interface{}{
 		"event":     eventTaskRequest,
 		"namespace": "BidirectionalTTS",
@@ -173,7 +176,7 @@ func (s *sTts) Synthesize(ctx context.Context, text, emotion string) ([]byte, er
 	}
 	g.Log().Debugf(ctx, "TTS task request sent, text=%s", text)
 
-	// 5. FinishSession（通知文本发送完毕，触发合成）
+	// FinishSession（通知文本发送完毕，触发合成）
 	finishPayload, _ := json.Marshal(map[string]interface{}{
 		"event": eventFinishSession,
 	})
@@ -183,7 +186,7 @@ func (s *sTts) Synthesize(ctx context.Context, text, emotion string) ([]byte, er
 		return nil, gerror.Wrap(err, "TTS FinishSession 发送失败")
 	}
 
-	// 6. 接收音频数据，直到 SessionFinished
+	// 接收音频数据，直到 SessionFinished
 	var audioData []byte
 	conn.SetReadDeadline(time.Now().Add(30 * time.Second))
 	for {
@@ -206,9 +209,49 @@ func (s *sTts) Synthesize(ctx context.Context, text, emotion string) ([]byte, er
 		}
 	}
 done:
-
 	g.Log().Infof(ctx, "TTS synthesized %d bytes audio for text: %s", len(audioData), text)
 	return audioData, nil
+}
+
+// Synthesize 文本转语音，调用火山引擎双向流式 TTS（单次合成，自建自关连接）
+// 返回 PCM 16k 单声道音频数据
+func (s *sTts) Synthesize(ctx context.Context, text, emotion string) ([]byte, error) {
+	if text == "" {
+		return nil, nil
+	}
+	conn, err := dialTtsConn(ctx)
+	if err != nil {
+		return nil, err
+	}
+	defer conn.Close()
+	return synthesizeOnConn(ctx, conn, text)
+}
+
+// ttsSession 复用同一 WebSocket 连接的 TTS 会话
+type ttsSession struct {
+	conn *websocket.Conn
+}
+
+// NewSession 建立可复用的 TTS 连接会话
+func (s *sTts) NewSession(ctx context.Context) (service.ITtsSession, error) {
+	conn, err := dialTtsConn(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return &ttsSession{conn: conn}, nil
+}
+
+// Synthesize 在复用连接上合成一句文本
+func (t *ttsSession) Synthesize(ctx context.Context, text string) ([]byte, error) {
+	return synthesizeOnConn(ctx, t.conn, text)
+}
+
+// Close 关闭复用连接
+func (t *ttsSession) Close() {
+	if t.conn != nil {
+		t.conn.Close()
+		t.conn = nil
+	}
 }
 
 // buildTtsFrame 构建火山引擎 TTS 二进制协议帧（Full Client Request + JSON + WithEvent）

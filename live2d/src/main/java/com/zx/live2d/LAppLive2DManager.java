@@ -457,6 +457,14 @@ public class LAppLive2DManager {
     }
 
     /**
+     * 获取模型目录名列表（assets 下扫描到的可用模型）
+     * @return 模型目录名列表副本
+     */
+    public List<String> getModelDirList() {
+        return new ArrayList<>(modelDir);
+    }
+
+    /**
      * 模型目录列表
      */
     private final List<String> modelDir = new ArrayList<>();

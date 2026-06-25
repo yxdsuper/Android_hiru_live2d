@@ -22,9 +22,11 @@ type (
 		// Chat 调用 LLM 推理（非流式，用于闲置搭讪等场景）
 		Chat(ctx context.Context, messages []LlmMessage, memory string) (*LlmResponse, error)
 
-		// ChatStream 流式调用 LLM，每当 reply_text 中产生一个完整句子时回调 onSentence。
-		// 返回最终解析的完整响应（含 emotion/intensity）。
-		ChatStream(ctx context.Context, messages []LlmMessage, memory string, onSentence func(sentence string)) (*LlmResponse, error)
+		// ChatStream 流式调用 LLM。
+		// onEmotion 在解析出情绪标签时立即回调一次（可提前切表情）；
+		// onSentence 在 reply_text 产生一个完整句子时回调。
+		// 返回最终解析的完整响应（含 emotion）。
+		ChatStream(ctx context.Context, messages []LlmMessage, memory string, onEmotion func(emotion string), onSentence func(sentence string)) (*LlmResponse, error)
 	}
 )
 

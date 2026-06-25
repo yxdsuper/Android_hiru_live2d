@@ -49,18 +49,13 @@
 			"Name": "EyeBlink",
 			"Ids": [
 				"ParamEyeLOpen",
-				"ParamEyeROpen",
-				"ParamMouthForm",
-				"ParamMouthOpenY"
+				"ParamEyeROpen"
 			]
 		},
 		{
 			"Target": "Parameter",
 			"Name": "LipSync",
 			"Ids": [
-				"ParamEyeLOpen",
-				"ParamEyeROpen",
-				"ParamMouthForm",
 				"ParamMouthOpenY"
 			]
 		}

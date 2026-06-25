@@ -74,4 +74,47 @@
         app:layout_constraintEnd_toEndOf="parent"
         app:layout_constraintStart_toStartOf="parent" />
 
+    <!-- 底部语音状态指示器（类似豆包语音）-->
+    <LinearLayout
+        android:id="@+id/voice_status_bar"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:orientation="vertical"
+        android:gravity="center"
+        android:layout_marginBottom="48dp"
+        app:layout_constraintBottom_toBottomOf="parent"
+        app:layout_constraintEnd_toEndOf="parent"
+        app:layout_constraintStart_toStartOf="parent">
+
+        <com.zx.hiru.ui.widget.VoiceWaveView
+            android:id="@+id/voice_wave"
+            android:layout_width="80dp"
+            android:layout_height="36dp" />
+
+        <!-- 停止按钮（说话时显示，点击停止播放）-->
+        <ImageButton
+            android:id="@+id/btn_stop"
+            android:layout_width="56dp"
+            android:layout_height="56dp"
+            android:background="@drawable/bg_stop_button"
+            android:contentDescription="停止"
+            android:src="@android:drawable/ic_media_pause"
+            app:tint="#FFFFFF"
+            android:visibility="gone" />
+
+        <TextView
+            android:id="@+id/tv_voice_status"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="10dp"
+            android:text="正在听..."
+            android:textColor="#FFFFFF"
+            android:textSize="15sp"
+            android:shadowColor="#000000"
+            android:shadowDx="1"
+            android:shadowDy="1"
+            android:shadowRadius="3" />
+
+    </LinearLayout>
+
 </androidx.constraintlayout.widget.ConstraintLayout>

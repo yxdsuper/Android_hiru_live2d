@@ -22,6 +22,7 @@ import androidx.core.view.WindowCompat
 import androidx.fragment.app.FragmentActivity
 import androidx.lifecycle.lifecycleScope
 import com.zx.hiru.data.local.JwtManager
+import com.zx.hiru.cache.CacheManager
 import com.zx.hiru.ui.settings.SettingsActivity
 import com.zx.hiru.ui.login.LoginActivity
 import com.zx.hiru.databinding.ActivityMainBinding
@@ -49,11 +50,50 @@ class MainActivity : FragmentActivity() {
         private const val REQUEST_RECORD_AUDIO_PERMISSION = 1001
         private const val REQUEST_SETTINGS = 1002
         private const val THINKING_MOTION_INDEX = 1  // 思考动作索引
+        const val KEY_LIVE2D_MODEL_INDEX = "live2d_model_index"  // 模型选择持久化 key
     }
 
     private lateinit var dataBinding: ActivityMainBinding
     private val viewModel: MainViewModel by viewModel()
     private val mainHandler = Handler(Looper.getMainLooper())
+
+    // 进入语音会话前的音频模式，退出时还原
+    private var savedAudioMode = android.media.AudioManager.MODE_NORMAL
+    private var savedSpeakerphoneOn = false
+    private var audioModeApplied = false
+
+    /**
+     * 进入语音通话模式：让采集(VOICE_COMMUNICATION)与播放(USAGE_VOICE_COMMUNICATION)
+     * 走同一通话音频路径，系统硬件 AEC 才能以播放流为参考消除扬声器回声，避免自我打断。
+     * 同时强制外放扬声器。
+     */
+    private fun enterCommunicationAudioMode() {
+        if (audioModeApplied) return
+        try {
+            val am = getSystemService(AUDIO_SERVICE) as android.media.AudioManager
+            savedAudioMode = am.mode
+            savedSpeakerphoneOn = am.isSpeakerphoneOn
+            am.mode = android.media.AudioManager.MODE_IN_COMMUNICATION
+            am.isSpeakerphoneOn = true
+            audioModeApplied = true
+        } catch (e: Exception) {
+            android.util.Log.w("MainActivity", "enterCommunicationAudioMode failed: ${e.message}")
+        }
+    }
+
+    /** 还原音频模式 */
+    private fun restoreAudioMode() {
+        if (!audioModeApplied) return
+        try {
+            val am = getSystemService(AUDIO_SERVICE) as android.media.AudioManager
+            am.mode = savedAudioMode
+            am.isSpeakerphoneOn = savedSpeakerphoneOn
+        } catch (e: Exception) {
+            android.util.Log.w("MainActivity", "restoreAudioMode failed: ${e.message}")
+        } finally {
+            audioModeApplied = false
+        }
+    }
 
     // Activity创建时调用
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -107,6 +147,15 @@ class MainActivity : FragmentActivity() {
                 }
                 // 显示错误
                 state.error?.let { showError(it) }
+                // 更新底部语音状态指示器
+                updateVoiceStatus(state)
+            }
+        }
+
+        // 观察麦克风实时音量，驱动声波动画
+        lifecycleScope.launch {
+            viewModel.micVolume.collect { level ->
+                dataBinding.voiceWave.amplitude = level
             }
         }
 
@@ -131,6 +180,11 @@ class MainActivity : FragmentActivity() {
             showSettingsPage(mandatory = false)
         }
 
+        // 停止按钮：停止当前播放并恢复监听
+        dataBinding.btnStop.setOnClickListener {
+            viewModel.interrupt()
+        }
+
         // 检查并请求录音权限
         checkAndRequestAudioPermission()
     }
@@ -141,6 +195,47 @@ class MainActivity : FragmentActivity() {
     private fun showError(message: String) {
         Toast.makeText(this, message, Toast.LENGTH_SHORT).show()
         viewModel.clearError()
+    }
+
+    /**
+     * 更新底部语音状态指示器
+     * - 监听态：声波随音量跳动
+     * - 思考态：显示文字
+     * - 说话态：显示停止按钮，可点击停止播放
+     */
+    private fun updateVoiceStatus(state: com.zx.hiru.ui.main.MainUiState) {
+        val view = android.view.View.VISIBLE
+        val gone = android.view.View.GONE
+        when {
+            state.needsConfig -> {
+                dataBinding.voiceStatusBar.visibility = gone
+            }
+            state.isSpeaking -> {
+                dataBinding.voiceStatusBar.visibility = view
+                dataBinding.voiceWave.visibility = gone
+                dataBinding.btnStop.visibility = view
+                dataBinding.tvVoiceStatus.text = "说话中..."
+                dataBinding.voiceWave.mode = 0
+            }
+            state.isProcessing -> {
+                dataBinding.voiceStatusBar.visibility = view
+                dataBinding.voiceWave.visibility = gone
+                dataBinding.btnStop.visibility = gone
+                dataBinding.tvVoiceStatus.text = "思考中..."
+                dataBinding.voiceWave.mode = 0
+            }
+            state.isListening -> {
+                dataBinding.voiceStatusBar.visibility = view
+                dataBinding.voiceWave.visibility = view
+                dataBinding.btnStop.visibility = gone
+                dataBinding.tvVoiceStatus.text = "正在听..."
+                dataBinding.voiceWave.mode = 1
+            }
+            else -> {
+                dataBinding.voiceStatusBar.visibility = gone
+                dataBinding.voiceWave.mode = 0
+            }
+        }
     }
 
     /**
@@ -173,6 +268,29 @@ class MainActivity : FragmentActivity() {
      */
     private fun onSettingsSaved() {
         viewModel.onConfigUpdated()
+        applySavedLive2DModel()
+    }
+
+    /**
+     * 应用已保存的 Live2D 模型选择
+     */
+    private fun applySavedLive2DModel() {
+        val savedIndex = CacheManager.getUserInfo(KEY_LIVE2D_MODEL_INDEX, 0)
+        dataBinding.gsView.queueEvent {
+            try {
+                val manager = LAppLive2DManager.getInstance()
+                val modelCount = manager.modelDirList.size
+                if (savedIndex in 0 until modelCount &&
+                    savedIndex != LAppDelegate.getInstance().sceneIndex
+                ) {
+                    isLive2DReady = false
+                    manager.changeScene(savedIndex)
+                    mainHandler.post { checkLive2DReady() }
+                }
+            } catch (e: Exception) {
+                // 忽略，等待下次初始化
+            }
+        }
     }
 
     /**
@@ -219,6 +337,9 @@ class MainActivity : FragmentActivity() {
         super.onStart()
         // 初始化LAppDelegate
         LAppDelegate.getInstance().onStart(this)
+        // 应用已保存的模型索引，使首次加载即为用户选择的模型
+        val savedIndex = CacheManager.getUserInfo(KEY_LIVE2D_MODEL_INDEX, 0)
+        LAppDelegate.getInstance().sceneIndex = savedIndex
         // 设置GLSurfaceView引用，避免library模块直接依赖app的R.id
         LAppDelegate.getInstance().setGLSurfaceView(dataBinding.gsView)
     }
@@ -228,6 +349,8 @@ class MainActivity : FragmentActivity() {
         super.onResume()
         // 恢复OpenGL渲染
         dataBinding.gsView.onResume()
+        // 进入语音通话音频模式，启用硬件 AEC 防自我打断
+        enterCommunicationAudioMode()
         // 检查 Live2D 是否准备好
         checkLive2DReady()
     }
@@ -261,6 +384,8 @@ class MainActivity : FragmentActivity() {
         // 暂停OpenGL渲染
         dataBinding.gsView.onPause()
         LAppDelegate.getInstance().onPause()
+        // 还原音频模式
+        restoreAudioMode()
     }
 
     // Activity不可见时调用
