@@ -37,6 +37,7 @@ class SileroVad(context: Context) {
 
     var isAvailable = false
         private set
+    private var diagLogged = false
 
     init {
         try {
@@ -47,7 +48,10 @@ class SileroVad(context: Context) {
             }
             session = env.createSession(modelBytes, opts)
             isAvailable = true
+            // 诊断：打印输入输出名称
             Log.i(TAG, "Silero VAD model loaded")
+            Log.i(TAG, "  inputs: ${session!!.inputNames}")
+            Log.i(TAG, "  outputs: ${session!!.outputNames}")
         } catch (e: Exception) {
             isAvailable = false
             Log.e(TAG, "Failed to load Silero VAD model: ${e.message}", e)
@@ -79,18 +83,63 @@ class SileroVad(context: Context) {
             )
 
             s.run(inputs).use { result ->
-                @Suppress("UNCHECKED_CAST")
-                val output = (result[0].value as Array<FloatArray>)[0][0]
-                // 更新循环状态
-                val newState = result[1].value as Array<Array<FloatArray>>
-                var idx = 0
-                for (a in 0 until 2) for (b in 0 until 1) for (c in 0 until STATE_DIM) {
-                    state[idx++] = newState[a][b][c]
+                // 首次诊断：打印输出详情
+                if (!diagLogged) {
+                    diagLogged = true
+                    val outNames = s.outputNames.toList()
+                    Log.i(TAG, "session outputNames: $outNames")
+                    for (i in 0 until result.size()) {
+                        val v = result[i].value
+                        val name = outNames.getOrElse(i) { "?" }
+                        Log.i(TAG, "  result[$i]: name=$name class=${v?.javaClass?.simpleName} value=$v")
+                    }
                 }
+
+                // 用名称取输出，避免顺序问题
+                val outputIdx = s.outputNames.toList().indexOf("output").let { if (it >= 0) it else 0 }
+                val outputTensor = result[outputIdx]
+                @Suppress("UNCHECKED_CAST")
+                val outputVal = outputTensor.value
+                val prob = when (outputVal) {
+                    is Array<*> -> {
+                        when (val inner = outputVal[0]) {
+                            is FloatArray -> inner[0]
+                            is Array<*> -> (inner[0] as FloatArray)[0]
+                            else -> -1f
+                        }
+                    }
+                    is FloatArray -> outputVal[0]
+                    else -> -1f
+                }
+
+                // 更新循环状态：用名称取 stateN
+                val stateIdx = s.outputNames.toList().indexOf("stateN").let { if (it >= 0) it else 1 }
+                val stateNOut = result[stateIdx]
+                @Suppress("UNCHECKED_CAST")
+                val stateVal = stateNOut.value
+                when (stateVal) {
+                    is Array<*> -> {
+                        var idx = 0
+                        for (a in 0 until 2) {
+                            val layer = stateVal[a] as Array<*>
+                            for (b in 0 until 1) {
+                                val row = layer[b] as FloatArray
+                                for (c in 0 until STATE_DIM) {
+                                    if (idx < state.size) state[idx++] = row[c]
+                                }
+                            }
+                        }
+                    }
+                    is FloatArray -> {
+                        System.arraycopy(stateVal, 0, state, 0, minOf(stateVal.size, state.size))
+                    }
+                }
+
+                // 只关闭输入张量，输出张量由 result.use 自动关闭
                 input.close()
                 stateTensor.close()
                 srTensor.close()
-                return output
+                return prob
             }
         } catch (e: Exception) {
             Log.w(TAG, "VAD predict failed: ${e.message}")

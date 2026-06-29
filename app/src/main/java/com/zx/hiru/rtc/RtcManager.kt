@@ -24,11 +24,46 @@ class RtcManager(private val context: Context) {
 
     companion object {
         private const val TAG = "RtcManager"
-        // 音频参数：16kHz, 16bit, 单声道（匹配现有 ASR）
         const val SAMPLE_RATE = 16000
         const val CHANNEL_CONFIG = AudioFormat.CHANNEL_IN_MONO
         const val AUDIO_FORMAT = AudioFormat.ENCODING_PCM_16BIT
         val BUFFER_SIZE: Int = AudioRecord.getMinBufferSize(SAMPLE_RATE, CHANNEL_CONFIG, AUDIO_FORMAT)
+
+        /**
+         * 将任意采样率/声道的 16bit PCM 重采样为 16kHz 单声道。
+         * 用 ByteBuffer（小端）读取，支持 48k→16k、立体声→单声道。
+         */
+        fun downsampleTo16k(data: ByteArray, sampleRate: Int, channels: Int): ByteArray {
+            if (data.size < 4) return ByteArray(0)
+            val byteBuf = java.nio.ByteBuffer.wrap(data).order(java.nio.ByteOrder.LITTLE_ENDIAN)
+            val shortBuf = byteBuf.asShortBuffer()
+            val totalSamples = shortBuf.remaining()
+            val srcSamples = ShortArray(totalSamples)
+            shortBuf.get(srcSamples)
+
+            // 立体声→单声道
+            val mono = if (channels == 2 && totalSamples >= 2) {
+                ShortArray(totalSamples / 2) { j ->
+                    ((srcSamples[j * 2].toInt() + srcSamples[j * 2 + 1].toInt()) / 2).toShort()
+                }
+            } else {
+                srcSamples
+            }
+
+            // 降采样到 16k
+            val factor = sampleRate / SAMPLE_RATE
+            val output = if (factor > 1 && mono.size >= factor) {
+                val outLen = mono.size / factor
+                ShortArray(outLen) { j -> mono[j * factor] }
+            } else {
+                mono
+            }
+
+            // 转回 byte[]（小端）
+            val out = java.nio.ByteBuffer.allocate(output.size * 2).order(java.nio.ByteOrder.LITTLE_ENDIAN)
+            out.asShortBuffer().put(output)
+            return out.array()
+        }
     }
 
     private var room: Room? = null
@@ -46,6 +81,7 @@ class RtcManager(private val context: Context) {
     // 这是关键——VAD 用的是消过回声的干净音频，播放 TTS 时不会被回声误触发打断
     private var vadCallback: VadCallback? = null
     private var isRecording = false
+    private var diagCounter = 0
 
     /**
      * 设置本地 VAD 回调（必须在 connect 之前调用）
@@ -66,12 +102,46 @@ class RtcManager(private val context: Context) {
             // 通过 LiveKitOverrides 注入麦克风采样回调：
             // setSamplesReadyCallback 给出的是 WebRTC APM 处理后（AEC/NS/AGC）的 PCM，
             // 直接喂给本地 VAD，实现"豆包式"低延迟且无回声误触发的打断。
+            // 注意：LiveKit 默认录音采样率 48kHz，VAD/Silero 期望 16kHz，需重采样。
             val overrides = LiveKitOverrides(
                 audioOptions = AudioOptions(
                     javaAudioDeviceModuleCustomizer = { builder ->
-                        builder.setSamplesReadyCallback { samples ->
-                            if (isRecording) {
-                                vadCallback?.onAudioFrame(samples.data)
+                        builder.setSamplesReadyCallback { audioSamples ->
+                            if (isRecording && vadCallback != null) {
+                                // 诊断：检查原始数据是否有效（每 50 帧打一次）
+                                if (diagCounter == 0) {
+                                    val d = audioSamples.data
+                                    var maxVal = 0
+                                    var i = 0
+                                    while (i < d.size - 1 && i < 100) {
+                                        val s = ((d[i + 1].toInt() shl 8) or (d[i].toInt() and 0xFF)).toShort().toInt()
+                                        if (kotlin.math.abs(s) > maxVal) maxVal = kotlin.math.abs(s)
+                                        i += 2
+                                    }
+                                    Log.i(TAG, "raw audio: sr=${audioSamples.sampleRate} ch=${audioSamples.channelCount} len=${d.size} maxSample=$maxVal")
+                                }
+
+                                val pcm16k = downsampleTo16k(
+                                    audioSamples.data,
+                                    audioSamples.sampleRate,
+                                    audioSamples.channelCount
+                                )
+                                // 诊断：检查降采样后数据（同一次 diagCounter==0 时打印）
+                                if (diagCounter == 0 && pcm16k.isNotEmpty()) {
+                                    var maxDs = 0
+                                    var di = 0
+                                    while (di < pcm16k.size - 1) {
+                                        val s = ((pcm16k[di + 1].toInt() shl 8) or (pcm16k[di].toInt() and 0xFF)).toShort().toInt()
+                                        if (kotlin.math.abs(s) > maxDs) maxDs = kotlin.math.abs(s)
+                                        di += 2
+                                    }
+                                    Log.i(TAG, "downsampled: len=${pcm16k.size} maxSample=$maxDs")
+                                }
+                                diagCounter = (diagCounter + 1) % 50
+
+                                if (pcm16k.isNotEmpty()) {
+                                    vadCallback!!.onAudioFrame(pcm16k)
+                                }
                             }
                         }
                     }
@@ -103,6 +173,7 @@ class RtcManager(private val context: Context) {
      * LiveKit 默认启用 WebRTC APM（AEC/NS/AGC），以远程播放轨为参考做回声消除。
      */
     private suspend fun publishMicrophone() {
+        Log.i(TAG, "publishMicrophone: calling setMicrophoneEnabled(true)")
         room?.localParticipant?.setMicrophoneEnabled(true)
         Log.i(TAG, "Microphone published with AEC/NS/AGC")
     }

@@ -33,11 +33,11 @@ class LocalVad(
         const val FRAME_MS = 20
         const val FRAME_SIZE = SAMPLE_RATE * FRAME_MS / 1000  // 320 samples
         const val BYTES_PER_FRAME = FRAME_SIZE * 2            // 640 bytes
-        private const val MIN_SPEECH_FRAMES = 4
-        private const val SILENCE_FRAMES = 25
-        private const val NOISE_FLOOR_INIT = 200.0
-        private const val SPEECH_MULTIPLIER = 2.5
-        private const val ABS_MIN_ENERGY = 350.0
+        private const val MIN_SPEECH_FRAMES = 2              // 40ms，快速触发不丢字
+        private const val SILENCE_FRAMES = 20               // 400ms 静音判定结束
+        private const val NOISE_FLOOR_INIT = 30.0
+        private const val SPEECH_MULTIPLIER = 1.8
+        private const val ABS_MIN_ENERGY = 40.0             // 低阈值，正常说话音量即可触发
         private const val ZCR_MIN = 0.02
         private const val ZCR_MAX = 0.5
     }
@@ -51,6 +51,8 @@ class LocalVad(
 
     private var buffer = ByteArray(0)
     private val frameBytes = if (useSilero) SILERO_BYTES else BYTES_PER_FRAME
+    private var feedCount = 0
+    private var energyDiagCount = 0
 
     init {
         Log.i(TAG, "LocalVad mode: ${if (useSilero) "Silero NN" else "Energy+ZCR fallback"}")
@@ -65,6 +67,10 @@ class LocalVad(
     /** 喂入 PCM 音频数据（16bit, mono, 16kHz） */
     fun feed(pcmData: ByteArray) {
         buffer += pcmData
+        // 诊断：打印累积缓冲区大小，确认是否能凑够 frameBytes
+        if (buffer.size >= frameBytes) {
+            Log.i(TAG, "VAD frame ready: buffer=${buffer.size} >= frameBytes=$frameBytes")
+        }
         while (buffer.size >= frameBytes) {
             val frame = buffer.copyOfRange(0, frameBytes)
             buffer = buffer.copyOfRange(frameBytes, buffer.size)
@@ -89,8 +95,15 @@ class LocalVad(
         callback.onVolume(volume)
 
         val prob = sileroVad?.predict(samples) ?: -1f
-        if (prob < 0f) {
-            // Silero 推理异常（模型不匹配等）：对当前帧用能量+ZCR 兜底，保证说话仍有反应
+
+        // 诊断日志：每 30 帧打一次 prob，定位 VAD 不触发的原因
+        feedCount = (feedCount + 1) % 30
+        if (feedCount == 0) {
+            Log.i(TAG, "Silero prob=$prob (energy=${"%.0f".format(sqrt(rms/SILERO_WINDOW))})")
+        }
+
+        if (prob < 0.01f) {
+            // Silero prob 极低（模型未正常工作或静音）：用能量+ZCR 兜底
             decideByEnergy(frame)
             return
         }
@@ -124,6 +137,14 @@ class LocalVad(
         val threshold = maxOf(ABS_MIN_ENERGY, noiseFloor * SPEECH_MULTIPLIER)
         val zcr = calculateZcr(frame)
         val isVoice = energy > threshold && zcr in ZCR_MIN..ZCR_MAX
+
+        // 诊断：每 30 帧打一次
+        energyDiagCount = (energyDiagCount + 1) % 30
+        if (energyDiagCount == 0) {
+            Log.i(TAG, "energy VAD: energy=%.0f threshold=%.0f zcr=%.3f voice=$isVoice speaking=$isSpeaking".format(energy, threshold, zcr))
+        }
+
+        // 预滚缓存由后端环形缓冲处理，客户端无需缓存
 
         if (isVoice) {
             speechFrames++

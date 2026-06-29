@@ -38,6 +38,7 @@ type RtcSession struct {
 	Room        *lksdk.Room
 	AudioBuffer []byte                 // 累积的人声 PCM（16k 单声道，audio_start~audio_end 之间）
 	Capturing   bool                   // 是否正在采集人声（VAD 已触发）
+	PreRoll     []byte                 // 环形缓冲：最近 300ms 音频，audio_start 时刷入 AudioBuffer
 	TtsTrack    *lkmedia.PCMLocalTrack // TTS 下行音频轨
 	CancelFunc  context.CancelFunc
 	Messages    []service.LlmMessage
@@ -45,6 +46,8 @@ type RtcSession struct {
 	UpdatedAt   time.Time
 	mu          sync.Mutex
 }
+
+const preRollMaxBytes = 9600 // 300ms @ 16k mono 16bit = 9600 bytes
 
 func New() *sRtc {
 	return &sRtc{
@@ -213,15 +216,21 @@ type asrPcmWriter struct {
 func (w *asrPcmWriter) WriteSample(sample msdk.PCM16Sample) error {
 	w.sess.mu.Lock()
 	defer w.sess.mu.Unlock()
-	if !w.sess.Capturing {
-		return nil // 未在说话区间，丢弃（静音/回声）
-	}
-	// PCM16Sample 是 []int16，转小端 byte 累积
+	// PCM16Sample 是 []int16，转小端 byte
 	buf := make([]byte, len(sample)*2)
 	for i, v := range sample {
 		buf[i*2] = byte(v)
 		buf[i*2+1] = byte(v >> 8)
 	}
+	if !w.sess.Capturing {
+		// 未在采集：写入预滚环形缓冲（保留最近 300ms），audio_start 时刷入
+		w.sess.PreRoll = append(w.sess.PreRoll, buf...)
+		if len(w.sess.PreRoll) > preRollMaxBytes {
+			w.sess.PreRoll = w.sess.PreRoll[len(w.sess.PreRoll)-preRollMaxBytes:]
+		}
+		return nil
+	}
+	// 采集中：累积到 AudioBuffer
 	w.sess.AudioBuffer = append(w.sess.AudioBuffer, buf...)
 	return nil
 }
@@ -269,9 +278,14 @@ func (s *sRtc) handleDataPacket(sess *RtcSession, data []byte) {
 		}
 		sess.mu.Lock()
 		sess.AudioBuffer = nil
+		// 刷入预滚缓冲（包含 audio_start 前的音频，避免丢第一个字）
+		if len(sess.PreRoll) > 0 {
+			sess.AudioBuffer = append(sess.AudioBuffer, sess.PreRoll...)
+			sess.PreRoll = nil
+		}
 		sess.Capturing = true // 开始采集人声
 		sess.mu.Unlock()
-		g.Log().Info(ctx, "RTC audio_start (capture on)", sess.UserID)
+		g.Log().Info(ctx, "RTC audio_start (capture on, preroll=%d bytes)", sess.UserID, len(sess.AudioBuffer))
 
 	case "audio_end":
 		sess.mu.Lock()
