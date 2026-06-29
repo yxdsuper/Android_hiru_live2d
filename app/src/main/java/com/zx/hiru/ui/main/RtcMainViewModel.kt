@@ -47,13 +47,13 @@ class RtcMainViewModel(
         // Silero 推理帧大小（512 采样 = 1024 字节）
         private const val SILERO_FRAME_BYTES = 1024
 
-        // 连续人声确认帧数（4帧 ≈ 128ms，平衡响应速度与抗脉冲）
-        private const val SILERO_MIN_SPEECH_FRAMES = 4
-        // 静音判定帧数（12帧 ≈ 384ms，轻微停顿不结束语音）
-        private const val SILERO_SILENCE_FRAMES = 12
+        // 连续人声确认帧数（3帧 ≈ 96ms，短单词也能触发）
+        private const val SILERO_MIN_SPEECH_FRAMES = 3
+        // 静音判定帧数（10帧 ≈ 320ms，短停顿不结束语音）
+        private const val SILERO_SILENCE_FRAMES = 10
 
-        // 防抖延迟（100ms，配合帧数阈值，总延迟 228ms < PreRoll 500ms）
-        private const val SPEECH_START_DEBOUNCE_MS = 100L
+        // 防抖延迟（80ms，总延迟 176ms < PreRoll 500ms，短单词不丢）
+        private const val SPEECH_START_DEBOUNCE_MS = 80L
 
         // Silero 概率阈值
         private const val SILERO_PROB_HIGH = 0.7f      // 高置信人声

@@ -38,6 +38,7 @@ var llmHttpClient = &http.Client{
 }
 
 const systemPrompt = `你是Live2D陪伴数字人，回答简短口语化，控制在500字内。
+每次回复都要不同，有创意，避免重复之前说过的内容。
 严格按格式输出：先输出情绪标签，再输出#，最后输出回复内容，例如：happy#今天天气真好呀～
 情绪标签只能是 funny/sad/happy/surprise/thinking 之一。不要输出任何多余内容、引号或换行。`
 
@@ -77,11 +78,16 @@ func (s *sLlm) Chat(ctx context.Context, messages []service.LlmMessage, memory s
 		return nil, gerror.New("LLM 配置不完整")
 	}
 
+	temperature := cfg.MustGet(ctx, "llm.temperature").Float64()
+	if temperature <= 0 {
+		temperature = 0.9
+	}
+
 	reqBody := map[string]interface{}{
 		"model":       model,
 		"messages":    buildChatMessages(messages, memory),
 		"max_tokens":  maxTokens,
-		"temperature": 0.7,
+		"temperature": temperature,
 		"thinking":    map[string]string{"type": "disabled"},
 	}
 	reqBytes, _ := json.Marshal(reqBody)
@@ -146,11 +152,16 @@ func (s *sLlm) ChatStream(ctx context.Context, messages []service.LlmMessage, me
 		return nil, gerror.New("LLM 配置不完整")
 	}
 
+	temperature := cfg.MustGet(ctx, "llm.temperature").Float64()
+	if temperature <= 0 {
+		temperature = 0.9
+	}
+
 	reqBody := map[string]interface{}{
 		"model":       model,
 		"messages":    buildChatMessages(messages, memory),
 		"max_tokens":  maxTokens,
-		"temperature": 0.4,
+		"temperature": temperature,
 		"stream":      true,
 		// 关闭思考链：doubao-seed 系列默认开启 thinking，首 token 前会先做长推理，
 		// 导致 3-4s 延迟。陪伴对话无需思考，关闭后首字大幅提速。
