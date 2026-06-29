@@ -1,0 +1,39 @@
+# LiveKit 服务器配置
+port: 7880
+
+# 信令服务（WebSocket）
+bind_addresses:
+  - "0.0.0.0"
+
+# API 密钥（secret 至少 32 字符，与客户端、适配层一致）
+keys:
+  devkey: hiru-livekit-secret-key-2026-32chars-min
+
+# Redis（房间状态存储，本机 Redis 带密码）
+redis:
+  address: 192.168.31.101:6379
+  password: "123456"
+
+# RTC 配置
+rtc:
+  udp_port: 7882
+  # 对外公布的 IP（CentOS 虚拟机 IP，客户端据此连接媒体流）
+  use_external_ip: false
+  node_ip: "192.168.31.50"
+  # 同局域网测试：客户端与 LiveKit 同网段，ICE 直连即可，无需 STUN/TURN
+
+# 房间配置
+room:
+  # 自动创建房间
+  auto_create: true
+  # 空房间清理延迟
+  empty_timeout: 300
+  # 启用 DataChannel
+  enabled_codecs:
+    - mime: audio/opus
+    - mime: video/vp8
+
+# 日志
+logging:
+  level: info
+  json: false

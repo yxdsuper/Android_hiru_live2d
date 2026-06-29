@@ -11,6 +11,7 @@ import com.zx.hiru.domain.usecase.BleInteractionUseCase
 import com.zx.hiru.domain.usecase.ConfigUseCase
 import com.zx.hiru.domain.usecase.MotionUseCase
 import com.zx.hiru.ui.main.MainViewModel
+import com.zx.hiru.ui.main.RtcMainViewModel
 import com.zx.hiru.ui.settings.SettingsViewModel
 import org.koin.android.ext.koin.androidContext
 import org.koin.androidx.viewmodel.dsl.viewModel
@@ -22,6 +23,7 @@ import org.koin.dsl.module
 val appModule = module {
     // ViewModel
     viewModel { MainViewModel(get(), get(), get()) }
+    viewModel { RtcMainViewModel(androidContext() as android.app.Application, get(), get()) }
     viewModel { SettingsViewModel(get()) }
 
     // UseCase

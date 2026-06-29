@@ -1,0 +1,46 @@
+version: '3.8'
+
+services:
+  livekit:
+    image: livekit/livekit-server:latest
+    container_name: hiru-livekit
+    restart: unless-stopped
+    ports:
+      - "7880:7880"
+      - "7881:7881"
+      - "7882:7882/udp"
+    volumes:
+      - ./livekit.yaml:/livekit.yaml:ro
+    command: --config /livekit.yaml
+    networks:
+      - hiru-net
+
+  redis:
+    image: redis:7-alpine
+    container_name: hiru-redis
+    restart: unless-stopped
+    ports:
+      - "6379:6379"
+    networks:
+      - hiru-net
+
+  coturn:
+    image: coturn/coturn:latest
+    container_name: hiru-coturn
+    restart: unless-stopped
+    ports:
+      - "3478:3478"
+      - "3478:3478/udp"
+      - "5349:5349"
+      - "5349:5349/udp"
+      - "10000-20000:10000-20000/udp"
+    environment:
+      - TURN_SERVER_NAME=hiru-turn
+      - TURN_REALM=hiru.local
+      - TURN_SECRET=turn-secret-key-2026
+    networks:
+      - hiru-net
+
+networks:
+  hiru-net:
+    driver: bridge

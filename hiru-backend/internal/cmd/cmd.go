@@ -11,6 +11,7 @@ import (
 	_ "hiru-backend/internal/logic/admin"
 	_ "hiru-backend/internal/logic/auth"
 	_ "hiru-backend/internal/logic/character"
+	_ "hiru-backend/internal/logic/rtc"
 	_ "hiru-backend/internal/logic/system"
 	_ "hiru-backend/internal/logic/ws"
 
@@ -18,6 +19,7 @@ import (
 	"hiru-backend/internal/controller/auth"
 	"hiru-backend/internal/controller/character"
 	"hiru-backend/internal/controller/hello"
+	"hiru-backend/internal/controller/rtc"
 	"hiru-backend/internal/controller/ws"
 	"hiru-backend/internal/middleware"
 	"hiru-backend/internal/service"
@@ -31,6 +33,10 @@ var (
 		Func: func(ctx context.Context, parser *gcmd.Parser) (err error) {
 			if err = service.System().InitDatabase(ctx); err != nil {
 				return err
+			}
+			// 初始化 LiveKit RTC（失败仅警告，不阻断启动）
+			if err = service.Rtc().Init(ctx); err != nil {
+				g.Log().Warning(ctx, "LiveKit RTC init failed:", err)
 			}
 			s := g.Server()
 
@@ -50,6 +56,7 @@ var (
 					g.Middleware(middleware.MobileAuth)
 					g.Bind(
 						auth.NewV1().MobileLogout, // /api/mobile/auth/logout
+						rtc.NewV1().RtcToken,      // /rtc/token
 					)
 					// WebSocket 端点（不走 MiddlewareHandlerResponse）
 					g.ALL("/api/mobile/ws/chat", ws.NewV1().Chat)

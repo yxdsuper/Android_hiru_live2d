@@ -26,6 +26,8 @@ dependencyResolutionManagement {
         google()
         mavenCentral()
         maven { setUrl("https://artifact.bytedance.com/repository/Volcengine/") }
+        // JitPack（LiveKit 依赖的 audioswitch 等托管于此）
+        maven { setUrl("https://jitpack.io") }
     }
 }
 

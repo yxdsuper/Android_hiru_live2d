@@ -97,6 +97,12 @@ dependencies {
     // Flow
     implementation("androidx.lifecycle:lifecycle-livedata-ktx:2.7.0")
 
+    // LiveKit RTC SDK
+    implementation(libs.livekit.android)
+
+    // Silero VAD（ONNX Runtime 本地推理，区分人声/噪音）
+    implementation(libs.onnxruntime.android)
+
     // 测试
     testImplementation(libs.junit)
     testImplementation("org.junit.jupiter:junit-jupiter:5.10.1")

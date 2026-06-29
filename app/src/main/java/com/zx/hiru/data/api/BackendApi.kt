@@ -122,6 +122,61 @@ object BackendApi {
         }
     }
 
+    // ==================== RTC Token API ====================
+
+    @Serializable
+    private data class RtcTokenRequest(val room_name: String)
+
+    @Serializable
+    private data class RtcTokenResponse(
+        val code: Int = -1,
+        val message: String = "",
+        val data: RtcTokenData? = null
+    )
+
+    @Serializable
+    private data class RtcTokenData(
+        val token: String = "",
+        val url: String = ""
+    )
+
+    /**
+     * 获取 LiveKit RTC 连接 Token
+     *
+     * @param authToken 用户 JWT Token（登录后获取）
+     * @param roomName 房间名称（如用户ID）
+     * @return Pair<livekitUrl, livekitToken>
+     */
+    fun getRtcToken(authToken: String, roomName: String): Pair<String, String> {
+        val body = json.encodeToString(RtcTokenRequest.serializer(), RtcTokenRequest(roomName))
+        val request = Request.Builder()
+            .url("$BASE_URL/rtc/token")
+            .post(body.toRequestBody(jsonMediaType))
+            .addHeader("Authorization", "Bearer $authToken")
+            .build()
+
+        val response = executeRequest("getRtcToken", request, body)
+        response.use {
+            if (!response.isSuccessful) {
+                throw ApiException("获取 RTC Token 失败: ${response.code}")
+            }
+
+            val respBody = response.body?.string() ?: throw ApiException("空响应")
+            Log.d(TAG, "[getRtcToken] <<< body: $respBody")
+
+            val apiResp = json.decodeFromString(RtcTokenResponse.serializer(), respBody)
+            if (apiResp.code != 0) {
+                throw ApiException(apiResp.message.ifEmpty { "获取 RTC Token 失败" })
+            }
+
+            val token = apiResp.data?.token ?: throw ApiException("RTC Token 为空")
+            val url = apiResp.data?.url ?: throw ApiException("RTC URL 为空")
+
+            Log.i(TAG, "[getRtcToken] success, url=$url, token length=${token.length}")
+            return Pair(url, token)
+        }
+    }
+
     // ==================== 内部工具 ====================
 
     private fun buildRequest(url: String, jsonBody: String): Request {

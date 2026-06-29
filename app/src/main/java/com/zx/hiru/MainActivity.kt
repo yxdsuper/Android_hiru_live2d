@@ -27,7 +27,7 @@ import com.zx.hiru.ui.settings.SettingsActivity
 import com.zx.hiru.ui.login.LoginActivity
 import com.zx.hiru.databinding.ActivityMainBinding
 import com.zx.hiru.domain.model.ChatState
-import com.zx.hiru.ui.main.MainViewModel
+import com.zx.hiru.ui.main.RtcMainViewModel
 import com.zx.live2d.GLRenderer
 import com.zx.live2d.LAppDefine
 import com.zx.live2d.LAppDelegate
@@ -54,7 +54,7 @@ class MainActivity : FragmentActivity() {
     }
 
     private lateinit var dataBinding: ActivityMainBinding
-    private val viewModel: MainViewModel by viewModel()
+    private val viewModel: RtcMainViewModel by viewModel()
     private val mainHandler = Handler(Looper.getMainLooper())
 
     // 进入语音会话前的音频模式，退出时还原
