@@ -47,13 +47,13 @@ class RtcMainViewModel(
         // Silero 推理帧大小（512 采样 = 1024 字节）
         private const val SILERO_FRAME_BYTES = 1024
 
-        // 连续人声确认帧数（6帧 ≈ 192ms，过滤短时敲击脉冲）
-        private const val SILERO_MIN_SPEECH_FRAMES = 6
+        // 连续人声确认帧数（4帧 ≈ 128ms，平衡响应速度与抗脉冲）
+        private const val SILERO_MIN_SPEECH_FRAMES = 4
         // 静音判定帧数（12帧 ≈ 384ms，轻微停顿不结束语音）
         private const val SILERO_SILENCE_FRAMES = 12
 
-        // 防抖延迟（150ms，配合帧数阈值实现低延迟+抗脉冲）
-        private const val SPEECH_START_DEBOUNCE_MS = 150L
+        // 防抖延迟（100ms，配合帧数阈值，总延迟 228ms < PreRoll 500ms）
+        private const val SPEECH_START_DEBOUNCE_MS = 100L
 
         // Silero 概率阈值
         private const val SILERO_PROB_HIGH = 0.7f      // 高置信人声
@@ -233,8 +233,11 @@ class RtcMainViewModel(
     // ==================== 生产者：音频回调线程（零分配） ====================
 
     private fun onAudioFrameProducer(pcmData: ByteArray) {
-        // localVad：纯计算，无锁，UI 音量条
-        localVad.feed(pcmData)
+        // localVad 已禁用（纯能量法无法区分人声和敲桌子，导致误打断）
+        // VAD 完全由 Silero 神经网络负责
+        // localVad.feed(pcmData)
+        _micVolume.value = 0f  // 音量条暂不更新
+
         // 非阻塞发送，满了丢弃，绝不阻塞音频线程
         audioFrameChannel.trySend(pcmData)
     }
@@ -278,13 +281,16 @@ class RtcMainViewModel(
                     }
                 }
                 prob < SILERO_PROB_MODEL_FAIL -> {
-                    // 模型失效，交由 localVad 完全接管
-                    sileroActive = false
-                    sileroSpeechFrames = 0
-                    if (isVadSpeaking) {
-                        isVadSpeaking = false
-                        onVadSpeechEndInternal()
+                    // 模型失效：只在首次发现时重置状态，后续帧不干预 localVad
+                    if (sileroActive) {
+                        sileroActive = false
+                        sileroSpeechFrames = 0
+                        if (isVadSpeaking) {
+                            isVadSpeaking = false
+                            onVadSpeechEndInternal()
+                        }
                     }
+                    // sileroActive 已为 false 时，完全交给 localVad，不再碰 isVadSpeaking
                 }
                 else -> {
                     // 0.01~0.7：模型正常但置信不足（小声/远场）
@@ -326,17 +332,18 @@ class RtcMainViewModel(
     /**
      * LocalVad 触发 speechStart（音频线程调用）。
      * 智能仲裁：
-     * - Silero 模型不可用或失效：localVad 完全接管
-     * - Silero 低置信度区间（sileroActive=true 但未达高置信）：localVad 辅助触发
-     * - Silero 已触发 isVadSpeaking：忽略（避免重复）
+     * - Silero 模型不可用或失效（sileroActive=false）：localVad 完全接管
+     * - Silero 正常工作（sileroActive=true）：localVad 不干预，由 Silero 决策
+     *   （Silero 能区分人声和敲桌子，localVad 纯能量法会误触发）
      */
     private fun onLocalVadSpeechStart() {
         localVadTriggered = true
         if (isVadSpeaking) return  // 已在说话中，不重复触发
 
-        // 场景1: Silero 不可用 → localVad 接管
-        // 场景2: Silero 模型失效 (prob < 0.01) → localVad 接管
-        // 场景3: Silero 低置信度区间，自己没触发 isVadSpeaking → localVad 辅助触发
+        // Silero 正常工作时，localVad 不干预（Silero 更准，能过滤敲桌子）
+        if (sileroActive && sileroVad.isAvailable) return
+
+        // 仅 Silero 不可用或失效时，localVad 接管
         isVadSpeaking = true
         onVadSpeechStartInternal()
     }

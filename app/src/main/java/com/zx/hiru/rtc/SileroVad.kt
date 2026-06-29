@@ -12,7 +12,7 @@ import java.nio.LongBuffer
  * Silero VAD 神经网络语音活动检测。
  *
  * 用 ONNX Runtime 本地推理，区分人声与噪音（键盘、敲击、环境噪音等），
- * 无需手调能量/过零率阈值。模型文件：assets/silero_vad.onnx（约 1.8MB）。
+ * 无需手调能量/过零率阈值。模型文件：assets/silero-vad.onnx（约 1.8MB）。
  *
  * 输入：16kHz 单声道，512 采样/帧（32ms）。
  * 输出：is_speech 概率 0~1。
@@ -23,7 +23,7 @@ class SileroVad(context: Context) {
         private const val TAG = "SileroVad"
         const val SAMPLE_RATE = 16000
         const val WINDOW_SIZE = 512        // Silero v5 固定窗口（16kHz）
-        private const val MODEL_FILE = "silero_vad.onnx"
+        private const val MODEL_FILE = "silero-vad.onnx"
         // state 张量形状：[2, 1, 128]
         private const val STATE_DIM = 128
     }

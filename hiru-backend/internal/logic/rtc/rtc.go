@@ -47,7 +47,7 @@ type RtcSession struct {
 	mu          sync.Mutex
 }
 
-const preRollMaxBytes = 9600 // 300ms @ 16k mono 16bit = 9600 bytes
+const preRollMaxBytes = 16000 // 500ms @ 16k mono 16bit = 16000 bytes（覆盖 Silero 触发延迟 + 防抖）
 
 func New() *sRtc {
 	return &sRtc{
@@ -401,8 +401,13 @@ func (s *sRtc) processAudio(ctx context.Context, sess *RtcSession, audioData []b
 		},
 	)
 	if err != nil {
-		g.Log().Error(ctx, "LLM stream failed:", err)
-		s.SendDataPacket(sess.UserID, g.Map{"type": "idle"})
+		// context canceled 是打断时的正常行为，降级为 debug 避免误导
+		if ctx.Err() == context.Canceled {
+			g.Log().Debug(ctx, "LLM stream canceled (barge-in)")
+		} else {
+			g.Log().Error(ctx, "LLM stream failed:", err)
+			s.SendDataPacket(sess.UserID, g.Map{"type": "idle"})
+		}
 		return
 	}
 
