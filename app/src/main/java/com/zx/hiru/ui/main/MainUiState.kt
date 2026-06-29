@@ -1,4 +1,4 @@
-﻿package com.zx.hiru.ui.main
+package com.zx.hiru.ui.main
 
 /**
  * 主页 UI 状态
@@ -10,6 +10,7 @@ data class MainUiState(
     val needsConfig: Boolean = false,
     val bleConnected: Boolean = false,
     val bleBatteryPercent: Int = 0,
+    val subtitleText: String = "",      // 当前数字人播报字幕（流式累积）
     val error: String? = null
 ) {
     val isIdle: Boolean

@@ -350,8 +350,10 @@ func (s *sRtc) processAudio(ctx context.Context, sess *RtcSession, audioData []b
 		return
 	}
 	if asrResult == "" {
-		g.Log().Info(ctx, "ASR returned empty, skipping")
-		s.SendDataPacket(sess.UserID, g.Map{"type": "idle"})
+		// ASR 未识别到有效内容（咳嗽、环境噪音等），静默丢弃
+		// 不打断数字人：audio_start 时已清空 TTS，这里不发 idle 避免 UI 闪烁
+		// 用户可自然再次说话触发新一轮识别
+		g.Log().Info(ctx, "ASR returned empty, discarding silently")
 		return
 	}
 	g.Log().Info(ctx, "ASR result:", asrResult)

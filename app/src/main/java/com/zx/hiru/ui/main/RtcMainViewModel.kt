@@ -8,10 +8,12 @@ import com.zx.hiru.data.local.JwtManager
 import com.zx.hiru.domain.model.ChatState
 import com.zx.hiru.domain.usecase.ConfigUseCase
 import com.zx.hiru.domain.usecase.MotionUseCase
-import com.zx.hiru.rtc.EmotionParser
 import com.zx.hiru.rtc.LocalVad
+import com.zx.hiru.rtc.RingAudioBuffer
 import com.zx.hiru.rtc.RtcManager
 import com.zx.hiru.rtc.SileroVad
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -23,7 +25,13 @@ import kotlinx.coroutines.withContext
 
 /**
  * RTC 架构主 ViewModel（LiveKit 版）
- * 彻底替换 WebSocket，所有通信走 LiveKit RTC 单链路
+ *
+ * 设计原则：
+ * - 状态单一数据源：isSpeaking/isListening 等全部来自 _uiState
+ * - 双 VAD 智能仲裁：Silero 高置信度优先，低置信度区间 LocalVad 辅助确认
+ * - 防抖保护：150ms 确认，配合 6 帧连续人声阈值，过滤瞬时脉冲同时保持低延迟
+ * - 性能隔离：音频回调线程零分配，Silero 推理 + 环形缓冲区在后台线程
+ * - 协程生命周期：events collect / VAD 回调用 Job 管控，断开时主动 cancel
  */
 class RtcMainViewModel(
     application: Application,
@@ -33,7 +41,23 @@ class RtcMainViewModel(
 
     companion object {
         private const val TAG = "RtcMainViewModel"
-        private const val LIVEKIT_URL = "ws://192.168.31.101:7880"
+
+        // 环形缓冲区容量（约 1.5 秒音频，16k mono 16bit）
+        private const val SILERO_BUFFER_CAPACITY = 30720
+        // Silero 推理帧大小（512 采样 = 1024 字节）
+        private const val SILERO_FRAME_BYTES = 1024
+
+        // 连续人声确认帧数（6帧 ≈ 192ms，过滤短时敲击脉冲）
+        private const val SILERO_MIN_SPEECH_FRAMES = 6
+        // 静音判定帧数（12帧 ≈ 384ms，轻微停顿不结束语音）
+        private const val SILERO_SILENCE_FRAMES = 12
+
+        // 防抖延迟（150ms，配合帧数阈值实现低延迟+抗脉冲）
+        private const val SPEECH_START_DEBOUNCE_MS = 150L
+
+        // Silero 概率阈值
+        private const val SILERO_PROB_HIGH = 0.7f      // 高置信人声
+        private const val SILERO_PROB_MODEL_FAIL = 0.01f // 模型失效
     }
 
     private val _uiState = MutableStateFlow(MainUiState())
@@ -45,36 +69,49 @@ class RtcMainViewModel(
     private val _micVolume = MutableStateFlow(0f)
     val micVolume: StateFlow<Float> = _micVolume.asStateFlow()
 
-    // RTC 核心组件
+    // ===== RTC 核心组件 =====
     private val rtcManager = RtcManager(application.applicationContext)
-    // Silero 神经网络 VAD（区分人声/噪音，模型缺失时 LocalVad 自动回退能量法）
-    private val sileroVad = SileroVad(application.applicationContext)
+
+    // localVad：能量+ZCR，与 Silero 协同（不再被 sileroActive 硬屏蔽）
     private val localVad = LocalVad(object : LocalVad.VadCallback {
         override fun onSpeechStart() {
-            onVadSpeechStart()
+            onLocalVadSpeechStart()
         }
         override fun onSpeechEnd() {
-            onVadSpeechEnd()
+            onLocalVadSpeechEnd()
         }
         override fun onVolume(volume: Float) {
             _micVolume.value = volume
         }
-    }, sileroVad)
-    private val emotionParser = EmotionParser(object : EmotionParser.EmotionCallback {
-        override fun onEmotion(emotion: String) {
-            onEmotionReceived(emotion)
-        }
-        override fun onText(text: String) {
-            // 流式文本用于 TTS，这里不需要额外处理
-        }
     })
 
-    private var isRecording = false
-    private var isSpeaking = false
+    // Silero VAD：神经网络旁路
+    private val sileroVad = SileroVad(application.applicationContext)
+
+    // ===== 生产者-消费者：音频帧通道 =====
+    private var audioFrameChannel = Channel<ByteArray>(capacity = 50)
+
+    // ===== VAD 仲裁状态（跨线程访问，必须 @Volatile 保证可见性） =====
+    @Volatile private var isVadSpeaking = false        // 最终判定的人声状态
+    @Volatile private var isSpeechStartSent = false    // 已发送 speechStart（防抖后）
+    @Volatile private var sileroActive = false         // Silero 在做有效推理（非模型失效）
+    @Volatile private var localVadTriggered = false    // localVad 当前是否检测到人声
+
+    // Silero 状态（后台线程）
+    private val ringBuffer = RingAudioBuffer(SILERO_BUFFER_CAPACITY)
+    private val frameBuf = ByteArray(SILERO_FRAME_BYTES)  // 预分配，避免每帧 new
+    private var sileroSpeechFrames = 0
+    private var sileroSilenceFrames = 0
+    private val floatCache = FloatArray(SileroVad.WINDOW_SIZE)
+
+    // ===== 协程 Job 管控 =====
+    private var eventsJob: Job? = null
+    private var vadDebounceJob: Job? = null
+    private var vadProcessorJob: Job? = null
+
     private var isConnected = false
 
     init {
-        // 仅检查配置；实际连接在 startListening() 中（需录音权限就绪后）
         viewModelScope.launch {
             val hasConfig = checkAndLoadConfig()
             if (!hasConfig) {
@@ -83,10 +120,8 @@ class RtcMainViewModel(
         }
     }
 
-    /**
-     * 开始监听：权限就绪后调用，连接 RTC 并启动 VAD。
-     * 重复调用安全（已连接则忽略）。
-     */
+    // ==================== 公共 API ====================
+
     fun startListening() {
         if (isConnected) {
             Log.i(TAG, "startListening skipped: already connected")
@@ -101,16 +136,9 @@ class RtcMainViewModel(
         }
     }
 
-    /**
-     * 配置更新后重连（设置页保存后调用）
-     */
     fun onConfigUpdated() {
         viewModelScope.launch {
-            // 先断开旧连接
-            rtcManager.disconnect()
-            isConnected = false
-            isRecording = false
-            // 重新加载配置并连接
+            disconnectRtc()
             if (!checkAndLoadConfig()) {
                 _uiState.update { it.copy(needsConfig = true) }
                 return@launch
@@ -120,77 +148,247 @@ class RtcMainViewModel(
         }
     }
 
-    /**
-     * 连接 LiveKit RTC
-     * 流程：先连后端 HTTP 获取 Token → 再连 LiveKit 房间
-     */
-    private fun connectRtc() {
+    fun interrupt() {
         viewModelScope.launch {
-            try {
-                // Step 1: 从后端获取 LiveKit Token 和地址
-                val (livekitUrl, token) = fetchLiveKitToken()
-                Log.i(TAG, "RTC token fetched, url=$livekitUrl")
-
-                // Step 2: 连接 LiveKit 房间
-                rtcManager.connect(livekitUrl, token)
-
-                // Step 3: 监听 RTC 事件
-                observeRtcEvents()
-
-                // Step 4: 开始本地 VAD 采集（用于打断检测）
-                startVadRecording()
-
-                isConnected = true
-                _uiState.update { it.copy(isListening = true) }
-                Log.i(TAG, "RTC connected and VAD started")
-
-            } catch (e: Exception) {
-                Log.e(TAG, "RTC connect failed", e)
-                isConnected = false
-                _uiState.update { it.copy(error = "RTC连接失败: ${e.message}") }
-            }
+            rtcManager.sendInterrupt()
+            _uiState.update { it.copy(isSpeaking = false, isProcessing = false, isListening = true) }
+            motionUseCase.stopThinkingMotion()
+            motionUseCase.startIdleMotion()
         }
     }
 
-    /**
-     * 监听 RTC 事件流
-     */
-    private fun observeRtcEvents() {
-        viewModelScope.launch {
-            rtcManager.events.collect { event ->
-                when (event) {
-                    is RtcManager.RtcEvent.EmotionReceived -> {
-                        motionUseCase.playEmotionMotion(event.emotion)
+    fun clearError() {
+        _uiState.update { it.copy(error = null) }
+    }
+
+    // ==================== 连接管理 ====================
+
+    private suspend fun connectRtc() {
+        try {
+            val (livekitUrl, token) = fetchLiveKitToken()
+            Log.i(TAG, "RTC token fetched, url=$livekitUrl")
+
+            rtcManager.connect(livekitUrl, token)
+
+            eventsJob = viewModelScope.launch {
+                rtcManager.events.collect { event ->
+                    when (event) {
+                        is RtcManager.RtcEvent.EmotionReceived -> {
+                            motionUseCase.playEmotionMotion(event.emotion)
+                        }
+                        is RtcManager.RtcEvent.ReplyChunk -> {
+                            _uiState.update { it.copy(subtitleText = it.subtitleText + event.text) }
+                        }
+                        is RtcManager.RtcEvent.TtsStarted -> {
+                            _uiState.update { it.copy(isSpeaking = true, isProcessing = false) }
+                            motionUseCase.stopThinkingMotion()
+                        }
+                        is RtcManager.RtcEvent.TtsCompleted,
+                        is RtcManager.RtcEvent.Idle -> {
+                            _chatState.value = ChatState.Idle
+                            _uiState.update {
+                                it.copy(isSpeaking = false, isProcessing = false, isListening = true)
+                            }
+                            motionUseCase.stopThinkingMotion()
+                            motionUseCase.startIdleMotion()
+                        }
+                        else -> { /* ignore */ }
                     }
-                    is RtcManager.RtcEvent.TtsStarted -> {
-                        isSpeaking = true
-                        _uiState.update { it.copy(isSpeaking = true, isProcessing = false) }
-                        motionUseCase.stopThinkingMotion()
-                    }
-                    is RtcManager.RtcEvent.TtsCompleted,
-                    is RtcManager.RtcEvent.Idle -> {
-                        isSpeaking = false
-                        _chatState.value = ChatState.Idle
-                        _uiState.update { it.copy(isSpeaking = false, isProcessing = false, isListening = true) }
-                        motionUseCase.stopThinkingMotion()
-                        motionUseCase.startIdleMotion()
-                    }
-                    else -> { /* ignore */ }
+                }
+            }
+
+            startVadProcessor()
+
+            rtcManager.startVadProcessing(object : RtcManager.VadCallback {
+                override fun onAudioFrame(pcmData: ByteArray) {
+                    onAudioFrameProducer(pcmData)
+                }
+            })
+
+            isConnected = true
+            _uiState.update { it.copy(isListening = true) }
+            Log.i(TAG, "RTC connected and VAD started")
+
+        } catch (e: Exception) {
+            Log.e(TAG, "RTC connect failed", e)
+            isConnected = false
+            _uiState.update { it.copy(error = "RTC连接失败: ${e.message}") }
+        }
+    }
+
+    private suspend fun disconnectRtc() {
+        eventsJob?.cancel()
+        eventsJob = null
+        vadDebounceJob?.cancel()
+        vadDebounceJob = null
+        vadProcessorJob?.cancel()
+        vadProcessorJob = null
+        audioFrameChannel.close()
+        rtcManager.disconnect()
+        isConnected = false
+        resetVadState()
+        audioFrameChannel = Channel(capacity = 50)
+    }
+
+    // ==================== 生产者：音频回调线程（零分配） ====================
+
+    private fun onAudioFrameProducer(pcmData: ByteArray) {
+        // localVad：纯计算，无锁，UI 音量条
+        localVad.feed(pcmData)
+        // 非阻塞发送，满了丢弃，绝不阻塞音频线程
+        audioFrameChannel.trySend(pcmData)
+    }
+
+    // ==================== 消费者：后台线程 Silero 推理 ====================
+
+    private fun startVadProcessor() {
+        vadProcessorJob = viewModelScope.launch(Dispatchers.Default) {
+            for (pcmData in audioFrameChannel) {
+                try {
+                    processAudioFrameLogic(pcmData)
+                } catch (e: Exception) {
+                    Log.e(TAG, "VAD processing error", e)
                 }
             }
         }
     }
 
     /**
-     * VAD 检测到语音起始
+     * Silero 处理：环形缓冲区写入 + 推理 + 状态机，全部后台线程，零 ByteArray 拼接。
      */
-    private fun onVadSpeechStart() {
+    private fun processAudioFrameLogic(pcmData: ByteArray) {
+        if (!sileroVad.isAvailable) return
+
+        // 写入环形缓冲区（无内存分配）
+        ringBuffer.write(pcmData)
+
+        while (ringBuffer.availableBytes() >= SILERO_FRAME_BYTES) {
+            ringBuffer.read(frameBuf, 0, SILERO_FRAME_BYTES)
+
+            val prob = sileroVad.predict(pcm16ToFloat(frameBuf))
+
+            when {
+                prob >= SILERO_PROB_HIGH -> {
+                    sileroSpeechFrames++
+                    sileroSilenceFrames = 0
+                    sileroActive = true
+                    if (!isVadSpeaking && sileroSpeechFrames >= SILERO_MIN_SPEECH_FRAMES) {
+                        isVadSpeaking = true
+                        onSileroSpeechStart()
+                    }
+                }
+                prob < SILERO_PROB_MODEL_FAIL -> {
+                    // 模型失效，交由 localVad 完全接管
+                    sileroActive = false
+                    sileroSpeechFrames = 0
+                    if (isVadSpeaking) {
+                        isVadSpeaking = false
+                        onVadSpeechEndInternal()
+                    }
+                }
+                else -> {
+                    // 0.01~0.7：模型正常但置信不足（小声/远场）
+                    // 保持 sileroActive=true，但不自动触发 speechStart
+                    // localVad 在此区间可以辅助触发（见 onLocalVadSpeechStart）
+                    sileroActive = true
+                    sileroSilenceFrames++
+                    if (isVadSpeaking && sileroSilenceFrames >= SILERO_SILENCE_FRAMES) {
+                        isVadSpeaking = false
+                        sileroSpeechFrames = 0
+                        onVadSpeechEndInternal()
+                    } else if (!isVadSpeaking) {
+                        sileroSpeechFrames = 0
+                    }
+                }
+            }
+        }
+    }
+
+    /** PCM16 → FloatArray，写入复用缓存 */
+    private fun pcm16ToFloat(pcm: ByteArray): FloatArray {
+        val n = pcm.size / 2
+        for (i in 0 until n) {
+            val s = ((pcm[i * 2 + 1].toInt() shl 8) or (pcm[i * 2].toInt() and 0xFF)).toShort().toInt()
+            floatCache[i] = s / 32768f
+        }
+        return floatCache
+    }
+
+    // ==================== 双 VAD 智能仲裁 ====================
+
+    /**
+     * Silero 高置信度触发 speechStart（后台线程调用）。
+     */
+    private fun onSileroSpeechStart() {
+        onVadSpeechStartInternal()
+    }
+
+    /**
+     * LocalVad 触发 speechStart（音频线程调用）。
+     * 智能仲裁：
+     * - Silero 模型不可用或失效：localVad 完全接管
+     * - Silero 低置信度区间（sileroActive=true 但未达高置信）：localVad 辅助触发
+     * - Silero 已触发 isVadSpeaking：忽略（避免重复）
+     */
+    private fun onLocalVadSpeechStart() {
+        localVadTriggered = true
+        if (isVadSpeaking) return  // 已在说话中，不重复触发
+
+        // 场景1: Silero 不可用 → localVad 接管
+        // 场景2: Silero 模型失效 (prob < 0.01) → localVad 接管
+        // 场景3: Silero 低置信度区间，自己没触发 isVadSpeaking → localVad 辅助触发
+        isVadSpeaking = true
+        onVadSpeechStartInternal()
+    }
+
+    private fun onLocalVadSpeechEnd() {
+        localVadTriggered = false
+        // localVad 结束不直接触发全局结束，由 Silero 静音判定为准
+        // 仅在 Silero 失效时 localVad 主导结束
+        if (!sileroActive && isVadSpeaking) {
+            isVadSpeaking = false
+            onVadSpeechEndInternal()
+        }
+    }
+
+    // ==================== VAD 事件（含防抖） ====================
+
+    private fun onVadSpeechStartInternal() {
+        if (isSpeechStartSent) return
+
+        vadDebounceJob?.cancel()
+        vadDebounceJob = viewModelScope.launch {
+            delay(SPEECH_START_DEBOUNCE_MS)
+            if (isVadSpeaking && !isSpeechStartSent) {
+                isSpeechStartSent = true
+                executeSpeechStart()
+            }
+        }
+    }
+
+    private fun onVadSpeechEndInternal() {
+        vadDebounceJob?.cancel()
+        vadDebounceJob = null
+
+        if (!isSpeechStartSent) {
+            // 防抖期内结束，瞬时脉冲，丢弃
+            return
+        }
+
+        isSpeechStartSent = false
+
         viewModelScope.launch {
-            // 如果正在播放，发送打断信令
-            if (isSpeaking) {
+            rtcManager.sendAudioEnd()
+            _uiState.update { it.copy(isListening = false, isProcessing = true) }
+        }
+    }
+
+    private fun executeSpeechStart() {
+        viewModelScope.launch {
+            _uiState.update { it.copy(subtitleText = "") }
+            if (_uiState.value.isSpeaking) {
                 Log.i(TAG, "Barge-in: interrupting playback")
                 rtcManager.sendInterrupt()
-                isSpeaking = false
                 _uiState.update { it.copy(isSpeaking = false) }
             }
             rtcManager.sendAudioStart()
@@ -200,77 +398,29 @@ class RtcMainViewModel(
         }
     }
 
-    /**
-     * VAD 检测到语音结束
-     */
-    private fun onVadSpeechEnd() {
-        viewModelScope.launch {
-            rtcManager.sendAudioEnd()
-            _uiState.update { it.copy(isListening = false, isProcessing = true) }
-        }
+    private fun resetVadState() {
+        isVadSpeaking = false
+        isSpeechStartSent = false
+        sileroActive = false
+        localVadTriggered = false
+        ringBuffer.clear()
+        sileroSpeechFrames = 0
+        sileroSilenceFrames = 0
+        localVad.reset()
     }
 
-    /**
-     * 收到情绪标签
-     */
-    private fun onEmotionReceived(emotion: String) {
-        viewModelScope.launch {
-            motionUseCase.playEmotionMotion(emotion)
-        }
-    }
+    // ==================== 工具方法 ====================
 
-    /**
-     * 启动本地 VAD 录音（用于打断检测）
-     */
-    private fun startVadRecording() {
-        if (isRecording) return
-        isRecording = true
-        rtcManager.startLocalRecording(object : RtcManager.VadCallback {
-            override fun onAudioFrame(pcmData: ByteArray) {
-                localVad.feed(pcmData)
-            }
-        })
-    }
-
-    /**
-     * 用户点击停止按钮
-     */
-    fun interrupt() {
-        viewModelScope.launch {
-            rtcManager.sendInterrupt()
-            isSpeaking = false
-            _uiState.update { it.copy(isSpeaking = false, isProcessing = false, isListening = true) }
-            motionUseCase.stopThinkingMotion()
-            motionUseCase.startIdleMotion()
-        }
-    }
-
-    /**
-     * 清除错误提示
-     */
-    fun clearError() {
-        _uiState.update { it.copy(error = null) }
-    }
-
-    /**
-     * 检查并加载配置
-     */
     private fun checkAndLoadConfig(): Boolean {
         val has = configUseCase.isConfigComplete()
-        if (has) {
-            configUseCase.loadConfig()
-        }
+        if (has) configUseCase.loadConfig()
         return has
     }
 
-    /**
-     * 从后端获取 LiveKit 连接 Token
-     */
     private suspend fun fetchLiveKitToken(): Pair<String, String> {
         val authToken = JwtManager.getToken()
         if (authToken.isBlank()) throw IllegalStateException("未登录，无法获取 RTC Token")
         val userId = JwtManager.getClaims()?.userId?.ifBlank { "anonymous" } ?: "anonymous"
-        // 网络请求切到 IO 线程，避免 NetworkOnMainThreadException
         return withContext(Dispatchers.IO) {
             com.zx.hiru.data.api.BackendApi.getRtcToken(authToken, "hiru-room-$userId")
         }
@@ -278,9 +428,11 @@ class RtcMainViewModel(
 
     override fun onCleared() {
         super.onCleared()
+        viewModelScope.launch {
+            disconnectRtc()
+            sileroVad.close()
+        }
         rtcManager.release()
-        localVad.reset()
-        sileroVad.close()
         Log.i(TAG, "RtcMainViewModel cleared")
     }
 }

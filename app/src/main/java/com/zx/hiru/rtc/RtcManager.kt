@@ -28,42 +28,71 @@ class RtcManager(private val context: Context) {
         const val CHANNEL_CONFIG = AudioFormat.CHANNEL_IN_MONO
         const val AUDIO_FORMAT = AudioFormat.ENCODING_PCM_16BIT
         val BUFFER_SIZE: Int = AudioRecord.getMinBufferSize(SAMPLE_RATE, CHANNEL_CONFIG, AUDIO_FORMAT)
+    }
 
-        /**
-         * 将任意采样率/声道的 16bit PCM 重采样为 16kHz 单声道。
-         * 用 ByteBuffer（小端）读取，支持 48k→16k、立体声→单声道。
-         */
-        fun downsampleTo16k(data: ByteArray, sampleRate: Int, channels: Int): ByteArray {
-            if (data.size < 4) return ByteArray(0)
-            val byteBuf = java.nio.ByteBuffer.wrap(data).order(java.nio.ByteOrder.LITTLE_ENDIAN)
-            val shortBuf = byteBuf.asShortBuffer()
-            val totalSamples = shortBuf.remaining()
-            val srcSamples = ShortArray(totalSamples)
-            shortBuf.get(srcSamples)
+    // 预分配重采样缓冲区（避免音频回调线程 GC 抖动）
+    // 兼容 20ms @ 48kHz 立体声的大帧数据（约 1920 samples），2048 留有余量
+    private val resampleSrc = ShortArray(2048)
+    private val resampleDst = ShortArray(640)   // 20ms @ 16k = 320 samples，640 是安全的
+    private val resampleOut = ByteArray(1280)   // 640 samples * 2 bytes
 
-            // 立体声→单声道
-            val mono = if (channels == 2 && totalSamples >= 2) {
-                ShortArray(totalSamples / 2) { j ->
-                    ((srcSamples[j * 2].toInt() + srcSamples[j * 2 + 1].toInt()) / 2).toShort()
-                }
-            } else {
-                srcSamples
-            }
-
-            // 降采样到 16k
-            val factor = sampleRate / SAMPLE_RATE
-            val output = if (factor > 1 && mono.size >= factor) {
-                val outLen = mono.size / factor
-                ShortArray(outLen) { j -> mono[j * factor] }
-            } else {
-                mono
-            }
-
-            // 转回 byte[]（小端）
-            val out = java.nio.ByteBuffer.allocate(output.size * 2).order(java.nio.ByteOrder.LITTLE_ENDIAN)
-            out.asShortBuffer().put(output)
-            return out.array()
+    /**
+     * 高性能重采样：零内存分配，支持立体声混音 + 降采样平均（抗混叠）。
+     * 输入：任意采样率 16bit PCM ByteArray（小端）
+     * 输出：16kHz 单声道 16bit PCM ByteArray（小端），复用预分配数组
+     */
+    private fun downsampleTo16kFast(data: ByteArray, sampleRate: Int, channels: Int): ByteArray {
+        val sampleCount = data.size / 2
+        // 防御性：帧数据异常大或空时丢弃，防止 crash
+        if (sampleCount == 0 || sampleCount > resampleSrc.size) {
+            Log.w(TAG, "Audio frame too large or empty: $sampleCount samples")
+            return ByteArray(0)
         }
+
+        // 1. ByteArray → ShortArray（小端），写入预分配缓冲
+        for (i in 0 until sampleCount) {
+            resampleSrc[i] = ((data[i * 2 + 1].toInt() shl 8) or (data[i * 2].toInt() and 0xFF)).toShort()
+        }
+
+        val step = sampleRate / SAMPLE_RATE  // e.g. 48000/16000 = 3
+        if (step <= 1 && channels == 1) {
+            // 已经是 16k mono，直接转
+            val outLen = sampleCount
+            for (i in 0 until outLen) {
+                val s = resampleSrc[i]
+                resampleOut[i * 2] = (s.toInt() and 0xFF).toByte()
+                resampleOut[i * 2 + 1] = (s.toInt() shr 8 and 0xFF).toByte()
+            }
+            return resampleOut.copyOfRange(0, outLen * 2)
+        }
+
+        // 2. 降采样 + 立体声混音（取 step 个采样的平均值，低通滤波抗混叠）
+        var outIdx = 0
+        var srcIdx = 0
+        val maxOut = resampleDst.size
+        while (srcIdx + step * channels <= sampleCount && outIdx < maxOut) {
+            var sum = 0
+            for (k in 0 until step) {
+                val base = srcIdx + k * channels
+                val s = if (channels == 2 && base + 1 < sampleCount) {
+                    (resampleSrc[base].toInt() + resampleSrc[base + 1].toInt()) / 2
+                } else {
+                    resampleSrc[base].toInt()
+                }
+                sum += s
+            }
+            resampleDst[outIdx++] = (sum / step).toShort()
+            srcIdx += step * channels
+        }
+
+        // 3. ShortArray → ByteArray（小端），写入预分配输出
+        for (i in 0 until outIdx) {
+            val s = resampleDst[i]
+            resampleOut[i * 2] = (s.toInt() and 0xFF).toByte()
+            resampleOut[i * 2 + 1] = (s.toInt() shr 8 and 0xFF).toByte()
+        }
+        // copyOfRange 是唯一分配，下游 Channel 消费后即回收
+        return resampleOut.copyOfRange(0, outIdx * 2)
     }
 
     private var room: Room? = null
@@ -80,8 +109,7 @@ class RtcManager(private val context: Context) {
     // 本地 VAD 回调：接收 WebRTC APM（AEC/NS/AGC）处理后的麦克风 PCM
     // 这是关键——VAD 用的是消过回声的干净音频，播放 TTS 时不会被回声误触发打断
     private var vadCallback: VadCallback? = null
-    private var isRecording = false
-    private var diagCounter = 0
+    @Volatile private var isRecording = false
 
     /**
      * 设置本地 VAD 回调（必须在 connect 之前调用）
@@ -108,37 +136,11 @@ class RtcManager(private val context: Context) {
                     javaAudioDeviceModuleCustomizer = { builder ->
                         builder.setSamplesReadyCallback { audioSamples ->
                             if (isRecording && vadCallback != null) {
-                                // 诊断：检查原始数据是否有效（每 50 帧打一次）
-                                if (diagCounter == 0) {
-                                    val d = audioSamples.data
-                                    var maxVal = 0
-                                    var i = 0
-                                    while (i < d.size - 1 && i < 100) {
-                                        val s = ((d[i + 1].toInt() shl 8) or (d[i].toInt() and 0xFF)).toShort().toInt()
-                                        if (kotlin.math.abs(s) > maxVal) maxVal = kotlin.math.abs(s)
-                                        i += 2
-                                    }
-                                    Log.i(TAG, "raw audio: sr=${audioSamples.sampleRate} ch=${audioSamples.channelCount} len=${d.size} maxSample=$maxVal")
-                                }
-
-                                val pcm16k = downsampleTo16k(
+                                val pcm16k = downsampleTo16kFast(
                                     audioSamples.data,
                                     audioSamples.sampleRate,
                                     audioSamples.channelCount
                                 )
-                                // 诊断：检查降采样后数据（同一次 diagCounter==0 时打印）
-                                if (diagCounter == 0 && pcm16k.isNotEmpty()) {
-                                    var maxDs = 0
-                                    var di = 0
-                                    while (di < pcm16k.size - 1) {
-                                        val s = ((pcm16k[di + 1].toInt() shl 8) or (pcm16k[di].toInt() and 0xFF)).toShort().toInt()
-                                        if (kotlin.math.abs(s) > maxDs) maxDs = kotlin.math.abs(s)
-                                        di += 2
-                                    }
-                                    Log.i(TAG, "downsampled: len=${pcm16k.size} maxSample=$maxDs")
-                                }
-                                diagCounter = (diagCounter + 1) % 50
-
                                 if (pcm16k.isNotEmpty()) {
                                     vadCallback!!.onAudioFrame(pcm16k)
                                 }
@@ -276,50 +278,50 @@ class RtcManager(private val context: Context) {
     }
 
     /**
-     * 断开连接并释放资源
+     * 断开连接并释放资源（suspend，调用方可等待完成后再重连）
      */
-    fun disconnect() {
-        scope.launch {
-            // 先通知后端离开房间
-            try {
-                val payload = """{"type":"leave"}""".toByteArray()
-                room?.localParticipant?.publishData(payload)
-                Log.i(TAG, "Leave signal sent")
-            } catch (e: Exception) {
-                Log.w(TAG, "Failed to send leave signal", e)
-            }
-
-            stopLocalRecording()
-            room?.disconnect()
-            room = null
-            _connectionState.value = ConnectionState.Disconnected
-            Log.i(TAG, "RTC disconnected and released")
+    suspend fun disconnect() {
+        // 先通知后端离开房间
+        try {
+            val payload = """{"type":"leave"}""".toByteArray()
+            room?.localParticipant?.publishData(payload)
+            Log.i(TAG, "Leave signal sent")
+        } catch (e: Exception) {
+            Log.w(TAG, "Failed to send leave signal", e)
         }
+
+        stopVadProcessing()
+        room?.disconnect()
+        room = null
+        _connectionState.value = ConnectionState.Disconnected
+        Log.i(TAG, "RTC disconnected and released")
     }
 
     /**
      * 释放所有资源（Activity 销毁时调用）
+     * RtcMainViewModel.onCleared 通过 disconnectRtc() 已调 disconnect()，
+     * 这里只需 cancel scope 防止泄漏。
      */
     fun release() {
-        disconnect()
         scope.cancel()
     }
 
-    // ============ 本地 VAD（使用 AEC 处理后的音频） ============
+    // ============ 业务层 VAD 旁路处理（与 LiveKit 音频轨道完全独立） ============
 
     /**
-     * 启动本地 VAD：开启采样开关。
-     * 实际音频帧通过 LiveKitOverrides 的 setSamplesReadyCallback 推送（已 AEC/NS/AGC）。
+     * 启动 VAD 旁路处理。
+     * LiveKit 音频轨道在 publishMicrophone() 时已持续推送，不受此方法影响。
+     * 本方法仅开启 setSamplesReadyCallback 到 Silero/能量 VAD 的旁路推理开关。
      */
-    fun startLocalRecording(vadCallback: VadCallback) {
+    fun startVadProcessing(vadCallback: VadCallback) {
         this.vadCallback = vadCallback
         isRecording = true
-        Log.i(TAG, "Local VAD started (using AEC-processed audio)")
+        Log.i(TAG, "VAD processing started (using AEC-processed audio)")
     }
 
-    fun stopLocalRecording() {
+    fun stopVadProcessing() {
         isRecording = false
-        Log.i(TAG, "Local VAD stopped")
+        Log.i(TAG, "VAD processing stopped")
     }
 
     // ============ 状态定义 ============
